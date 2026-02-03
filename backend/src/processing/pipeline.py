@@ -1,0 +1,523 @@
+"""Note processing pipeline - orchestrates OCR, transcription, AI analysis, and embeddings."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.notes.models import ActionItem, Note, NoteMedia, ProcessingStatus, SourceType
+from src.notes.repository import NoteRepository
+from src.processing.storage import get_storage_service
+from src.processing.ocr import get_ocr_service
+from src.processing.vision import get_vision_service
+from src.processing.transcription import get_transcription_service
+from src.processing.analysis import get_analysis_service, AnalysisResult
+from src.processing.embeddings import get_embeddings_service
+from src.search.vector_store import get_qdrant_service
+from src.config import get_settings
+
+settings = get_settings()
+
+
+class ProcessingStage(str, Enum):
+    """Processing pipeline stages."""
+    RECEIVED = "received"
+    STORED = "stored"
+    EXTRACTING = "extracting"
+    ANALYZING = "analyzing"
+    EMBEDDING = "embedding"  # Future: Vector embeddings
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+@dataclass
+class ProcessingResult:
+    """Result from processing pipeline."""
+    success: bool
+    extracted_text: str | None = None
+    analysis: AnalysisResult | None = None
+    error: str | None = None
+    duration_seconds: int | None = None
+    language: str | None = None
+
+
+class ProcessingPipeline:
+    """Pipeline for processing uploaded notes."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        skip_analysis: bool = False,
+        capture_only: bool = True,  # New: stop after extraction, await user context
+    ):
+        self.session = session
+        self.repository = NoteRepository(session)
+        self.storage = get_storage_service()
+        self.ocr = get_ocr_service()
+        self.transcription = get_transcription_service()
+        self.skip_analysis = skip_analysis
+        self.capture_only = capture_only  # If True, don't run analysis until context provided
+
+        # Initialize vision service for image text extraction
+        self._vision_service = None
+        if settings.use_vision_extraction and settings.anthropic_api_key:
+            try:
+                self._vision_service = get_vision_service()
+            except Exception:
+                pass
+
+        # Only initialize analysis service if API key is configured
+        self._analysis_service = None
+        if settings.anthropic_api_key and not skip_analysis:
+            try:
+                self._analysis_service = get_analysis_service()
+            except Exception:
+                pass
+
+        # Initialize embeddings and vector store services
+        self._embeddings_service = None
+        self._qdrant_service = None
+        try:
+            self._embeddings_service = get_embeddings_service()
+            self._qdrant_service = get_qdrant_service()
+        except Exception:
+            pass
+
+    async def _run_analysis(
+        self,
+        note: Note,
+        text: str,
+        user_context: str | None = None,
+        output_preferences: dict | None = None,
+    ) -> AnalysisResult | None:
+        """Run Claude analysis on the extracted text with optional user context."""
+        if not self._analysis_service or not text or not text.strip():
+            return None
+
+        try:
+            # Use context-aware analysis if user provided context
+            analysis = self._analysis_service.analyze(
+                text,
+                user_context=user_context or note.user_context,
+                output_preferences=output_preferences or note.output_preferences,
+            )
+
+            # Update note with analysis results
+            note.summary = analysis.summary
+            note.note_type = analysis.note_type
+
+            # Build key_information with points, sentiment, tags, and reminders
+            key_info = {
+                "points": analysis.key_information,
+                "sentiment": analysis.sentiment,
+                "tags_suggested": analysis.tags_suggested,
+            }
+
+            # Add reminders if present
+            if analysis.reminders:
+                key_info["reminders"] = [
+                    {
+                        "content": r.content,
+                        "due_date": r.due_date,
+                        "context": r.context,
+                    }
+                    for r in analysis.reminders
+                ]
+
+            note.key_information = key_info
+            note.detected_entities = {
+                "customers": [
+                    {
+                        "name": c.name,
+                        "company": c.company,
+                        "role": c.role,
+                    }
+                    for c in analysis.customers
+                ],
+                "companies": analysis.companies,
+            }
+
+            # Create action items
+            for item in analysis.action_items:
+                action_item = ActionItem(
+                    note_id=note.id,
+                    content=item.content,
+                    assignee=item.assignee,
+                    priority=item.priority,
+                    status="pending",
+                )
+
+                # Parse due date if provided
+                if item.due_date:
+                    try:
+                        action_item.due_date = datetime.fromisoformat(item.due_date)
+                    except ValueError:
+                        pass
+
+                self.session.add(action_item)
+
+            return analysis
+
+        except Exception as e:
+            print(f"Analysis error: {e}")
+            return None
+
+    async def _generate_embeddings(self, note: Note, text: str) -> None:
+        """Generate and store embeddings for the note."""
+        if not self._embeddings_service or not self._qdrant_service:
+            return
+
+        if not text or not text.strip():
+            return
+
+        try:
+            # Generate embedding
+            embedding = self._embeddings_service.embed_note(note.title, text)
+
+            # Extract tags from key_information if available
+            tags = []
+            if note.key_information and isinstance(note.key_information, dict):
+                tags = note.key_information.get("tags_suggested", [])
+
+            # Store in Qdrant
+            self._qdrant_service.upsert_note(
+                note_id=note.id,
+                embedding=embedding,
+                title=note.title,
+                source_type=note.source_type,
+                note_type=note.note_type,
+                processing_status=note.processing_status,
+                created_at=note.created_at,
+                tags=tags,
+            )
+        except Exception as e:
+            print(f"Embedding error: {e}")
+
+    async def process_image(self, note: Note, media: NoteMedia) -> ProcessingResult:
+        """
+        Process an image note through vision extraction (or OCR fallback) and analysis.
+
+        Args:
+            note: The Note object
+            media: The NoteMedia object with file info
+
+        Returns:
+            ProcessingResult with extracted text and analysis
+        """
+        try:
+            # Update status to processing
+            note.processing_status = ProcessingStatus.PROCESSING.value
+            await self.session.commit()
+
+            # Get full path to the image
+            full_path = self.storage.get_full_path(media.file_path)
+
+            if not full_path.exists():
+                return ProcessingResult(
+                    success=False,
+                    error=f"Image file not found: {media.file_path}",
+                )
+
+            # Get image info
+            image_info = self.ocr.get_image_info(full_path)
+            media.width = image_info["width"]
+            media.height = image_info["height"]
+
+            # Extract text using Vision API or OCR fallback
+            extraction_confidence = None
+            if self._vision_service:
+                # Use Claude Vision for better handwriting recognition
+                vision_result = self._vision_service.extract_text(full_path)
+                extracted_text = vision_result.text
+                extraction_confidence = vision_result.confidence
+
+                # Store extraction metadata
+                if not hasattr(media, 'extraction_metadata'):
+                    media.extraction_metadata = {}
+                media.extraction_metadata = {
+                    "method": "vision",
+                    "confidence": vision_result.confidence,
+                    "has_diagrams": vision_result.has_diagrams,
+                    "unclear_count": vision_result.unclear_count,
+                }
+            else:
+                # Fallback to Tesseract OCR
+                extracted_text = self.ocr.extract_text(full_path)
+
+            # Update media with transcription
+            media.transcription = extracted_text
+
+            # Update note with extracted content
+            note.raw_content = extracted_text
+            note.processed_content = extracted_text
+
+            # If capture_only mode, stop here and await user context
+            if self.capture_only and not self.skip_analysis:
+                note.processing_status = ProcessingStatus.AWAITING_CONTEXT.value
+                await self.session.commit()
+                return ProcessingResult(
+                    success=True,
+                    extracted_text=extracted_text,
+                    analysis=None,
+                )
+
+            # Run AI analysis (if context provided or skip_analysis)
+            analysis = None
+            if not self.skip_analysis:
+                analysis = await self._run_analysis(note, extracted_text)
+
+            # Generate embeddings
+            await self._generate_embeddings(note, extracted_text)
+
+            note.processing_status = ProcessingStatus.COMPLETED.value
+            await self.session.commit()
+
+            return ProcessingResult(
+                success=True,
+                extracted_text=extracted_text,
+                analysis=analysis,
+            )
+
+        except Exception as e:
+            note.processing_status = ProcessingStatus.FAILED.value
+            note.processing_error = str(e)
+            await self.session.commit()
+
+            return ProcessingResult(
+                success=False,
+                error=str(e),
+            )
+
+    async def process_audio(self, note: Note, media: NoteMedia) -> ProcessingResult:
+        """
+        Process an audio note through speech-to-text and analysis.
+
+        Args:
+            note: The Note object
+            media: The NoteMedia object with file info
+
+        Returns:
+            ProcessingResult with transcribed text and analysis
+        """
+        try:
+            # Update status to processing
+            note.processing_status = ProcessingStatus.PROCESSING.value
+            await self.session.commit()
+
+            # Get full path to the audio
+            full_path = self.storage.get_full_path(media.file_path)
+
+            if not full_path.exists():
+                return ProcessingResult(
+                    success=False,
+                    error=f"Audio file not found: {media.file_path}",
+                )
+
+            # Transcribe audio
+            result = self.transcription.transcribe(full_path)
+
+            # Update media
+            media.transcription = result["text"]
+            media.duration_seconds = result.get("duration_seconds")
+
+            # Update note with transcribed content
+            note.raw_content = result["text"]
+            note.processed_content = result["text"]
+
+            # If capture_only mode, stop here and await user context
+            if self.capture_only and not self.skip_analysis:
+                note.processing_status = ProcessingStatus.AWAITING_CONTEXT.value
+                await self.session.commit()
+                return ProcessingResult(
+                    success=True,
+                    extracted_text=result["text"],
+                    analysis=None,
+                    duration_seconds=result.get("duration_seconds"),
+                    language=result.get("language"),
+                )
+
+            # Run AI analysis (if context provided or skip_analysis)
+            analysis = None
+            if not self.skip_analysis:
+                analysis = await self._run_analysis(note, result["text"])
+
+            # Generate embeddings
+            await self._generate_embeddings(note, result["text"])
+
+            note.processing_status = ProcessingStatus.COMPLETED.value
+            await self.session.commit()
+
+            return ProcessingResult(
+                success=True,
+                extracted_text=result["text"],
+                analysis=analysis,
+                duration_seconds=result.get("duration_seconds"),
+                language=result.get("language"),
+            )
+
+        except Exception as e:
+            note.processing_status = ProcessingStatus.FAILED.value
+            note.processing_error = str(e)
+            await self.session.commit()
+
+            return ProcessingResult(
+                success=False,
+                error=str(e),
+            )
+
+    async def process_text(self, note: Note) -> ProcessingResult:
+        """
+        Process a text note through analysis only.
+
+        Args:
+            note: The Note object with text content
+
+        Returns:
+            ProcessingResult with analysis
+        """
+        try:
+            note.processing_status = ProcessingStatus.PROCESSING.value
+            await self.session.commit()
+
+            text = note.raw_content or note.processed_content or ""
+
+            # If capture_only mode, stop here and await user context
+            if self.capture_only and not self.skip_analysis:
+                note.processing_status = ProcessingStatus.AWAITING_CONTEXT.value
+                await self.session.commit()
+                return ProcessingResult(
+                    success=True,
+                    extracted_text=text,
+                    analysis=None,
+                )
+
+            # Run AI analysis
+            analysis = None
+            if not self.skip_analysis:
+                analysis = await self._run_analysis(note, text)
+
+            # Generate embeddings
+            await self._generate_embeddings(note, text)
+
+            note.processing_status = ProcessingStatus.COMPLETED.value
+            await self.session.commit()
+
+            return ProcessingResult(
+                success=True,
+                extracted_text=text,
+                analysis=analysis,
+            )
+
+        except Exception as e:
+            note.processing_status = ProcessingStatus.FAILED.value
+            note.processing_error = str(e)
+            await self.session.commit()
+
+            return ProcessingResult(
+                success=False,
+                error=str(e),
+            )
+
+    async def process_note(self, note_id: UUID) -> ProcessingResult:
+        """
+        Process a note based on its source type.
+
+        Args:
+            note_id: UUID of the note to process
+
+        Returns:
+            ProcessingResult
+        """
+        note = await self.repository.get_by_id(note_id)
+        if not note:
+            return ProcessingResult(success=False, error="Note not found")
+
+        # For text notes without media, just run analysis
+        if note.source_type == SourceType.TEXT.value:
+            return await self.process_text(note)
+
+        if not note.media:
+            return ProcessingResult(success=False, error="No media attached to note")
+
+        media = note.media[0]  # Process first media item
+
+        if note.source_type == SourceType.IMAGE.value:
+            return await self.process_image(note, media)
+        elif note.source_type == SourceType.VOICE.value:
+            return await self.process_audio(note, media)
+        else:
+            return ProcessingResult(
+                success=False,
+                error=f"Unknown source type: {note.source_type}",
+            )
+
+    async def analyze_note(
+        self,
+        note_id: UUID,
+        user_context: str | None = None,
+        output_preferences: dict | None = None,
+        labels: list[str] | None = None,
+    ) -> ProcessingResult:
+        """
+        Run analysis on an existing note with user context.
+
+        Args:
+            note_id: UUID of the note to analyze
+            user_context: User-provided context about what this note is about
+            output_preferences: What the user wants extracted (action_items, reminders, key_info)
+            labels: User-provided labels for the note
+
+        Returns:
+            ProcessingResult with analysis
+        """
+        note = await self.repository.get_by_id(note_id)
+        if not note:
+            return ProcessingResult(success=False, error="Note not found")
+
+        text = note.processed_content or note.raw_content
+        if not text:
+            return ProcessingResult(success=False, error="Note has no content to analyze")
+
+        try:
+            # Update note with user-provided context
+            if user_context is not None:
+                note.user_context = user_context
+            if output_preferences is not None:
+                note.output_preferences = output_preferences
+            if labels is not None:
+                current_metadata = note.note_metadata or {}
+                current_metadata["labels"] = labels
+                note.note_metadata = current_metadata
+
+            # Clear existing action items before re-analysis
+            for action_item in note.action_items:
+                await self.session.delete(action_item)
+
+            # Run analysis with context
+            analysis = await self._run_analysis(
+                note,
+                text,
+                user_context=user_context,
+                output_preferences=output_preferences,
+            )
+
+            # Regenerate embeddings with updated analysis
+            await self._generate_embeddings(note, text)
+
+            # Update status to completed
+            note.processing_status = ProcessingStatus.COMPLETED.value
+            await self.session.commit()
+
+            return ProcessingResult(
+                success=True,
+                extracted_text=text,
+                analysis=analysis,
+            )
+
+        except Exception as e:
+            return ProcessingResult(
+                success=False,
+                error=str(e),
+            )

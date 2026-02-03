@@ -1,0 +1,25 @@
+'use client';
+
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { actionItemsApi } from '@/lib/api';
+import type { ActionItemUpdateInput } from '@/types/note';
+
+export function usePendingActionItems(limit = 50) {
+  return useQuery({
+    queryKey: ['actionItems', 'pending', limit],
+    queryFn: () => actionItemsApi.getPending(limit),
+  });
+}
+
+export function useUpdateActionItem() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: ActionItemUpdateInput }) =>
+      actionItemsApi.update(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['actionItems'] });
+      queryClient.invalidateQueries({ queryKey: ['notes'] });
+    },
+  });
+}
