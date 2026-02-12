@@ -4,8 +4,8 @@ WORKDIR /app
 
 # Install system dependencies for Tesseract, FFmpeg, and PostgreSQL
 RUN apt-get update && apt-get install -y \
-    tesseract-ocr \
-    tesseract-ocr-eng \
+    libgomp1 \
+    libgl1-mesa-glx \
     ffmpeg \
     libpq-dev \
     gcc \
@@ -13,7 +13,7 @@ RUN apt-get update && apt-get install -y \
 
 # Install Python dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --default-timeout=1000 -r requirements.txt
 
 # Copy application code
 COPY src/ ./src/

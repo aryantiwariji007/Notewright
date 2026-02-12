@@ -13,38 +13,43 @@ settings = get_settings()
 class EmbeddingsService:
     """Service for generating text embeddings using sentence-transformers."""
 
-    def __init__(self, model_name: str = "all-MiniLM-L6-v2"):
+    def __init__(self, model_name: str = "BAAI/bge-base-en-v1.5"):
         """
         Initialize the embeddings service.
 
         Args:
             model_name: The sentence-transformers model to use.
-                       Default is all-MiniLM-L6-v2 (384 dimensions, fast, good quality).
+                       Default is BAAI/bge-base-en-v1.5 (768 dimensions, high quality).
         """
         self.model_name = model_name
         self._model = None
+        # Instructions for BGE model
+        # For BGE, only queries usually need a prefix
+        self.index_instruction = "" 
+        self.query_instruction = "Represent this sentence for searching relevant passages: "
 
     @property
     def model(self):
         """Lazy load the model to avoid slow startup."""
         if self._model is None:
             from sentence_transformers import SentenceTransformer
-
+            print(f"Loading SentenceTransformer model: {self.model_name}...")
             self._model = SentenceTransformer(self.model_name)
         return self._model
 
     @property
     def embedding_dimension(self) -> int:
         """Get the dimension of embeddings produced by this model."""
-        # all-MiniLM-L6-v2 produces 384-dimensional embeddings
-        return 384
+        # bge-base produces 768-dimensional embeddings
+        return 768
 
-    def embed_text(self, text: str) -> List[float]:
+    def embed_text(self, text: str, instruction: str | None = None) -> List[float]:
         """
         Generate embedding for a single text.
 
         Args:
             text: The text to embed.
+            instruction: Optional instruction for the model.
 
         Returns:
             List of floats representing the embedding vector.
@@ -53,15 +58,19 @@ class EmbeddingsService:
             # Return zero vector for empty text
             return [0.0] * self.embedding_dimension
 
-        embedding = self.model.encode(text, convert_to_numpy=True)
+        # Prepend instruction if provided
+        input_text = f"{instruction}{text}" if instruction else text
+        embedding = self.model.encode(input_text, convert_to_numpy=True)
+        
         return embedding.tolist()
 
-    def embed_texts(self, texts: List[str]) -> List[List[float]]:
+    def embed_texts(self, texts: List[str], instruction: str | None = None) -> List[List[float]]:
         """
         Generate embeddings for multiple texts.
 
         Args:
             texts: List of texts to embed.
+            instruction: Optional instruction for all texts.
 
         Returns:
             List of embedding vectors.
@@ -75,7 +84,7 @@ class EmbeddingsService:
         for i, text in enumerate(texts):
             if text and text.strip():
                 non_empty_indices.append(i)
-                non_empty_texts.append(text)
+                non_empty_texts.append(f"{instruction}{text}" if instruction else text)
 
         # Generate embeddings for non-empty texts
         if non_empty_texts:
@@ -98,6 +107,7 @@ class EmbeddingsService:
     def embed_note(self, title: str | None, content: str | None) -> List[float]:
         """
         Generate embedding for a note by combining title and content.
+        Uses the default indexing instruction.
 
         Args:
             title: The note title (optional).
@@ -113,7 +123,14 @@ class EmbeddingsService:
             parts.append(content)
 
         combined = "\n\n".join(parts) if parts else ""
-        return self.embed_text(combined)
+        return self.embed_text(combined, instruction=self.index_instruction)
+
+    def embed_query(self, query: str) -> List[float]:
+        """
+        Generate embedding for a search query.
+        Uses the default query instruction.
+        """
+        return self.embed_text(query, instruction=self.query_instruction)
 
 
 # Singleton instance

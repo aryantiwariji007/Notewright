@@ -62,19 +62,29 @@ class ProcessingPipeline:
 
         # Initialize vision service for image text extraction
         self._vision_service = None
-        if settings.use_vision_extraction and settings.anthropic_api_key:
+        has_vision_provider = (
+            (settings.ai_provider == "anthropic" and settings.anthropic_api_key) or
+            (settings.ai_provider == "gemini" and settings.google_api_key)
+        )
+        if settings.use_vision_extraction and has_vision_provider:
             try:
                 self._vision_service = get_vision_service()
             except Exception:
                 pass
 
-        # Only initialize analysis service if API key is configured
+        # Only initialize analysis service if provider is configured
         self._analysis_service = None
-        if settings.anthropic_api_key and not skip_analysis:
+        has_ai_provider = (
+            (settings.ai_provider == "anthropic" and settings.anthropic_api_key) or
+            (settings.ai_provider == "gemini" and settings.google_api_key) or
+            settings.ai_provider == "ollama"
+        )
+        
+        if has_ai_provider and not skip_analysis:
             try:
                 self._analysis_service = get_analysis_service()
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"Failed to initialize analysis service: {e}")
 
         # Initialize embeddings and vector store services
         self._embeddings_service = None
@@ -97,11 +107,17 @@ class ProcessingPipeline:
             return None
 
         try:
+            # Get persona and modes from settings
+            persona = await self._get_analysis_persona()
+            modes = await self._get_analysis_modes()
+            
             # Use context-aware analysis if user provided context
             analysis = self._analysis_service.analyze(
                 text,
                 user_context=user_context or note.user_context,
                 output_preferences=output_preferences or note.output_preferences,
+                persona=persona,
+                modes=modes
             )
 
             # Update note with analysis results
@@ -158,11 +174,48 @@ class ProcessingPipeline:
 
                 self.session.add(action_item)
 
+            # Resolve and link customers
+            await self._resolve_customers(note, analysis)
+
             return analysis
 
         except Exception as e:
             print(f"Analysis error: {e}")
             return None
+
+    async def _resolve_customers(self, note: Note, analysis: AnalysisResult) -> None:
+        """Resolve detected customers and link them to the note."""
+        from src.customers.service import CustomerService
+        from src.customers.schemas import CustomerCreate
+        
+        service = CustomerService(self.session)
+        
+        for mention in analysis.customers:
+            # Skip mentions with no name (AI extraction error)
+            if not mention.name or not mention.name.strip():
+                continue
+                
+            # 1. Resolve company if present
+            company_id = None
+            if mention.company and mention.company.strip():
+                company = await service.get_or_create_company(mention.company.strip())
+                company_id = company.id
+            
+            # 2. Resolve customer by name (and optionally company/job title)
+            # This is a simple heuristic - can be improved with better entity resolution
+            customer = await service.find_customer_by_name(mention.name.strip())
+            
+            if not customer:
+                # Create new customer profile
+                customer = await service.create_customer(CustomerCreate(
+                    name=mention.name.strip(),
+                    company_id=company_id,
+                    job_title=mention.role
+                ))
+            
+            # 3. Link to note if not already linked
+            if customer not in note.customers:
+                note.customers.append(customer)
 
     async def _generate_embeddings(self, note: Note, text: str) -> None:
         """Generate and store embeddings for the note."""
@@ -185,6 +238,7 @@ class ProcessingPipeline:
             self._qdrant_service.upsert_note(
                 note_id=note.id,
                 embedding=embedding,
+                content=text,
                 title=note.title,
                 source_type=note.source_type,
                 note_type=note.note_type,
@@ -228,10 +282,12 @@ class ProcessingPipeline:
             # Extract text using Vision API or OCR fallback
             extraction_confidence = None
             if self._vision_service:
+                print(f"[Pipeline] Using Vision Service for {media.file_path}")
                 # Use Claude Vision for better handwriting recognition
                 vision_result = self._vision_service.extract_text(full_path)
                 extracted_text = vision_result.text
                 extraction_confidence = vision_result.confidence
+                print(f"[Pipeline] Vision Service extracted {len(extracted_text)} chars")
 
                 # Store extraction metadata
                 if not hasattr(media, 'extraction_metadata'):
@@ -243,8 +299,10 @@ class ProcessingPipeline:
                     "unclear_count": vision_result.unclear_count,
                 }
             else:
+                print(f"[Pipeline] Vision service not available, falling back to OCR for {media.file_path}")
                 # Fallback to Tesseract OCR
                 extracted_text = self.ocr.extract_text(full_path)
+                print(f"[Pipeline] OCR extracted {len(extracted_text)} chars")
 
             # Update media with transcription
             media.transcription = extracted_text
@@ -445,13 +503,13 @@ class ProcessingPipeline:
 
         if note.source_type == SourceType.IMAGE.value:
             return await self.process_image(note, media)
-        elif note.source_type == SourceType.VOICE.value:
+        if note.source_type == SourceType.VOICE.value:
             return await self.process_audio(note, media)
-        else:
-            return ProcessingResult(
-                success=False,
-                error=f"Unknown source type: {note.source_type}",
-            )
+
+        return ProcessingResult(
+            success=False,
+            error=f"Unknown source type: {note.source_type}",
+        )
 
     async def analyze_note(
         self,
@@ -517,7 +575,41 @@ class ProcessingPipeline:
             )
 
         except Exception as e:
+            print(f"Error in analyze_note: {e}")
+            note.processing_status = ProcessingStatus.FAILED.value
+            note.processing_error = str(e)
+            await self.session.commit()
             return ProcessingResult(
                 success=False,
                 error=str(e),
             )
+    async def _get_analysis_persona(self) -> str:
+        """Get the configured analysis persona from settings table."""
+        try:
+            from src.settings.models import UserSetting
+            from sqlalchemy import select
+            result = await self.session.execute(
+                select(UserSetting.value).where(UserSetting.key == "analysis_persona")
+            )
+            persona = result.scalar_one_or_none()
+            return persona or settings.analysis_persona
+        except Exception as e:
+            print(f"Error fetching analysis persona: {e}")
+            return settings.analysis_persona
+
+    async def _get_analysis_modes(self) -> list[str] | None:
+        """Get the configured analysis modes from settings table."""
+        try:
+            import json
+            from src.settings.models import UserSetting
+            from sqlalchemy import select
+            result = await self.session.execute(
+                select(UserSetting.value).where(UserSetting.key == "analysis_modes")
+            )
+            val = result.scalar_one_or_none()
+            if val:
+                return json.loads(val)
+            return None
+        except Exception as e:
+            print(f"Error fetching analysis modes: {e}")
+            return None

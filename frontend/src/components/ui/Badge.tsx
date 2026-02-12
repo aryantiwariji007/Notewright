@@ -1,15 +1,17 @@
 import { cn } from '@/lib/utils';
-import type { ReactNode } from 'react';
+import type { ReactNode, CSSProperties } from 'react';
 
 interface BadgeProps {
   children: ReactNode;
-  variant?: 'default' | 'success' | 'warning' | 'error' | 'info' | 'primary';
+  variant?: 'default' | 'success' | 'warning' | 'error' | 'info' | 'primary' | 'outline';
   className?: string;
+  style?: CSSProperties;
 }
 
-export function Badge({ children, variant = 'default', className }: BadgeProps) {
+export function Badge({ children, variant = 'default', className, style }: BadgeProps) {
   return (
     <span
+      style={style}
       className={cn(
         'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium',
         {
@@ -19,6 +21,7 @@ export function Badge({ children, variant = 'default', className }: BadgeProps) 
           'bg-red-100 text-red-800': variant === 'error',
           'bg-blue-100 text-blue-800': variant === 'info',
           'bg-primary-100 text-primary-800': variant === 'primary',
+          'border border-gray-200 text-gray-600': variant === 'outline',
         },
         className
       )}

@@ -88,6 +88,27 @@ export function NoteCard({ note }: NoteCardProps) {
             </div>
           )}
 
+          {/* Categories */}
+          {note.categories && note.categories.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {note.categories.slice(0, 3).map((cat) => (
+                <Badge
+                  key={cat.id}
+                  variant="outline"
+                  className="text-xs py-0 px-1.5"
+                  style={{ backgroundColor: `${cat.color}15`, color: cat.color || '#3b82f6', borderColor: `${cat.color}30` }}
+                >
+                  {cat.name}
+                </Badge>
+              ))}
+              {note.categories.length > 3 && (
+                <Badge variant="default" className="text-xs py-0 px-1.5">
+                  +{note.categories.length - 3}
+                </Badge>
+              )}
+            </div>
+          )}
+
           <div className="mt-3 flex items-center justify-between text-xs text-gray-500">
             <div className="flex items-center gap-3">
               {note.note_type && (

@@ -29,6 +29,7 @@ class NoteRepository:
             .options(
                 selectinload(Note.media),
                 selectinload(Note.action_items),
+                selectinload(Note.categories),
             )
             .where(Note.id == note_id)
         )
@@ -44,6 +45,7 @@ class NoteRepository:
         """Get paginated list of notes with filters."""
         query = select(Note).options(
             selectinload(Note.action_items),
+            selectinload(Note.categories),
         )
 
         # Apply filters
@@ -76,6 +78,10 @@ class NoteRepository:
                     for label in filters.labels
                 ]
                 query = query.where(or_(*label_conditions))
+            
+            if filters.category_ids:
+                from src.categories.models import Category
+                query = query.join(Note.categories).where(Category.id.in_(filters.category_ids))
 
         # Get total count
         count_query = select(func.count()).select_from(query.subquery())

@@ -8,6 +8,12 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.database import Base
 from src.shared.models import TimestampMixin, UUIDMixin
+from src.shared.associations import customer_notes, note_categories
+
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from src.customers.models import Customer
+    from src.categories.models import Category
 
 
 class SourceType(str, Enum):
@@ -82,6 +88,16 @@ class Note(Base, UUIDMixin, TimestampMixin):
     action_items: Mapped[list["ActionItem"]] = relationship(
         back_populates="note",
         cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+    customers: Mapped[list["Customer"]] = relationship(
+        secondary="customer_notes",
+        back_populates="notes",
+        lazy="selectin",
+    )
+    categories: Mapped[list["Category"]] = relationship(
+        secondary=note_categories,
+        back_populates="notes",
         lazy="selectin",
     )
 

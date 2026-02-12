@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from anthropic import Anthropic
+import google.generativeai as genai
 
 from src.config import get_settings
 
@@ -40,27 +41,69 @@ Output ONLY the extracted text in Markdown format."""
 
 
 class VisionExtractionService:
-    """Service for extracting text from images using Claude Vision API."""
+    """Service for extracting text from images using AI Vision APIs (Claude or Gemini)."""
 
     def __init__(
         self,
+        provider: str | None = None,
         api_key: str | None = None,
         model: str | None = None,
         max_tokens: int | None = None,
     ):
-        self.api_key = api_key or settings.anthropic_api_key
-        self.model = model or settings.vision_model
+        self.provider = provider or settings.ai_provider
+        self.api_key = api_key or (
+            settings.google_api_key if self.provider == "gemini" else settings.anthropic_api_key
+        )
+        self.model = model or (
+            "gemini-3-flash-preview" if self.provider == "gemini" else settings.vision_model
+        )
         self.max_tokens = max_tokens or settings.vision_max_tokens
-        self._client: Anthropic | None = None
+        self._anthropic_client: Anthropic | None = None
+        self._gemini_model: genai.GenerativeModel | None = None
+        
+        if self.provider == "gemini":
+            print(f"[Vision] Initialized with Gemini provider using model: {self.model}")
 
     @property
-    def client(self) -> Anthropic:
+    def anthropic_client(self) -> Anthropic:
         """Lazy-load the Anthropic client."""
-        if self._client is None:
+        if self._anthropic_client is None:
             if not self.api_key:
                 raise ValueError("Anthropic API key not configured")
-            self._client = Anthropic(api_key=self.api_key)
-        return self._client
+            self._anthropic_client = Anthropic(api_key=self.api_key)
+        return self._anthropic_client
+
+    @property
+    def gemini_model(self) -> genai.GenerativeModel:
+        """Lazy-load the Gemini model."""
+        if self._gemini_model is None:
+            if not self.api_key:
+                raise ValueError("Google API key not configured")
+            genai.configure(api_key=self.api_key)
+            # Use safety settings to avoid blocking handwritten notes
+            safety_settings = [
+                {
+                    "category": "HARM_CATEGORY_HARASSMENT",
+                    "threshold": "BLOCK_NONE",
+                },
+                {
+                    "category": "HARM_CATEGORY_HATE_SPEECH",
+                    "threshold": "BLOCK_NONE",
+                },
+                {
+                    "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                    "threshold": "BLOCK_NONE",
+                },
+                {
+                    "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+                    "threshold": "BLOCK_NONE",
+                },
+            ]
+            self._gemini_model = genai.GenerativeModel(
+                model_name=self.model,
+                safety_settings=safety_settings
+            )
+        return self._gemini_model
 
     def _get_mime_type(self, file_path: Path) -> str:
         """Determine MIME type from file extension."""
@@ -84,9 +127,24 @@ class VisionExtractionService:
 
         return base64_data, mime_type
 
-    def _parse_vision_response(self, response_text: str) -> VisionResult:
+    def _parse_vision_response(self, response) -> VisionResult:
         """Parse the vision API response into a VisionResult."""
-        text = response_text.strip()
+        try:
+            # Handle Gemini response object or raw text
+            if hasattr(response, 'text'):
+                text = response.text.strip()
+            else:
+                text = str(response).strip()
+        except Exception as e:
+            print(f"[Vision] Could not get text from response (likely safety block): {e}")
+            # Try to get data from candidates if text attribute failed
+            try:
+                if hasattr(response, 'candidates') and response.candidates:
+                    text = response.candidates[0].content.parts[0].text.strip()
+                else:
+                    text = ""
+            except:
+                text = ""
 
         # Count unclear markers
         unclear_count = text.count("[unclear:")
@@ -96,7 +154,9 @@ class VisionExtractionService:
 
         # Estimate confidence based on unclear markers
         # More unclear sections = lower confidence
-        if unclear_count == 0:
+        if not text:
+            confidence = 0.0
+        elif unclear_count == 0:
             confidence = 0.95
         elif unclear_count <= 2:
             confidence = 0.85
@@ -110,12 +170,12 @@ class VisionExtractionService:
             confidence=confidence,
             has_diagrams=has_diagrams,
             unclear_count=unclear_count,
-            raw_response=response_text,
+            raw_response=str(response),
         )
 
     def extract_text(self, image_path: str | Path) -> VisionResult:
         """
-        Extract text from an image file using Claude Vision.
+        Extract text from an image file.
 
         Args:
             image_path: Path to the image file
@@ -124,42 +184,33 @@ class VisionExtractionService:
             VisionResult with extracted markdown and metadata
         """
         image_path = Path(image_path)
+        print(f"[Vision] Extracting text from: {image_path.name} using {self.provider}")
 
         if not image_path.exists():
             raise FileNotFoundError(f"Image not found: {image_path}")
 
-        # Encode the image
+        if self.provider == "gemini":
+            return self._call_gemini_vision(image_path)
+        
+        # Default to Claude
         base64_data, mime_type = self._encode_image(image_path)
-
-        return self._call_vision_api(base64_data, mime_type)
+        return self._call_claude_vision(base64_data, mime_type)
 
     def extract_text_from_bytes(self, image_bytes: bytes, mime_type: str) -> VisionResult:
         """
-        Extract text from raw image bytes using Claude Vision.
-
-        Args:
-            image_bytes: Raw image bytes
-            mime_type: MIME type of the image (e.g., "image/jpeg")
-
-        Returns:
-            VisionResult with extracted markdown and metadata
+        Extract text from raw image bytes.
         """
+        print(f"[Vision] Extracting text from bytes using {self.provider}")
+        if self.provider == "gemini":
+            return self._call_gemini_vision_bytes(image_bytes, mime_type)
+            
         base64_data = base64.standard_b64encode(image_bytes).decode("utf-8")
-        return self._call_vision_api(base64_data, mime_type)
+        return self._call_claude_vision(base64_data, mime_type)
 
-    def _call_vision_api(self, base64_data: str, mime_type: str) -> VisionResult:
-        """
-        Call Claude Vision API with the encoded image.
-
-        Args:
-            base64_data: Base64 encoded image data
-            mime_type: MIME type of the image
-
-        Returns:
-            VisionResult with extracted text and metadata
-        """
+    def _call_claude_vision(self, base64_data: str, mime_type: str) -> VisionResult:
+        """Call Claude Vision API."""
         try:
-            response = self.client.messages.create(
+            response = self.anthropic_client.messages.create(
                 model=self.model,
                 max_tokens=self.max_tokens,
                 messages=[
@@ -183,19 +234,54 @@ class VisionExtractionService:
                 ],
             )
 
-            response_text = response.content[0].text
-            return self._parse_vision_response(response_text)
+            return self._parse_vision_response(response.content[0].text)
 
         except Exception as e:
-            print(f"Vision extraction error: {e}")
-            # Return empty result on error
-            return VisionResult(
-                text="",
-                confidence=0.0,
-                has_diagrams=False,
-                unclear_count=0,
-                raw_response=str(e),
-            )
+            print(f"[Vision] Claude Vision extraction error: {e}")
+            return self._empty_result(str(e))
+
+    def _call_gemini_vision(self, image_path: Path) -> VisionResult:
+        """Call Gemini Vision API using image path."""
+        try:
+            from PIL import Image
+            img = Image.open(image_path)
+            
+            response = self.gemini_model.generate_content([
+                VISION_EXTRACTION_PROMPT,
+                img
+            ])
+            
+            return self._parse_vision_response(response)
+        except Exception as e:
+            print(f"[Vision] Gemini Vision extraction error: {e}")
+            return self._empty_result(str(e))
+
+    def _call_gemini_vision_bytes(self, image_bytes: bytes, mime_type: str) -> VisionResult:
+        """Call Gemini Vision API using image bytes."""
+        try:
+            import io
+            from PIL import Image
+            img = Image.open(io.BytesIO(image_bytes))
+            
+            response = self.gemini_model.generate_content([
+                VISION_EXTRACTION_PROMPT,
+                img
+            ])
+            
+            return self._parse_vision_response(response)
+        except Exception as e:
+            print(f"[Vision] Gemini Vision extraction error: {e}")
+            return self._empty_result(str(e))
+
+    def _empty_result(self, error_msg: str) -> VisionResult:
+        """Return empty result on error."""
+        return VisionResult(
+            text="",
+            confidence=0.0,
+            has_diagrams=False,
+            unclear_count=0,
+            raw_response=error_msg,
+        )
 
 
 # Singleton instance

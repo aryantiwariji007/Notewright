@@ -22,7 +22,7 @@ from src.config import get_settings
 settings = get_settings()
 
 COLLECTION_NAME = "notes"
-EMBEDDING_DIMENSION = 384  # all-MiniLM-L6-v2
+EMBEDDING_DIMENSION = 768  # hkunlp/instructor-xl (was 384 for all-MiniLM-L6-v2)
 
 
 @dataclass
@@ -49,16 +49,32 @@ class QdrantService:
 
     @property
     def client(self) -> QdrantClient:
-        """Lazy load the Qdrant client."""
+        """Lazy load the Qdrant client and ensure collection exists."""
         if self._client is None:
             self._client = QdrantClient(url=self.url)
-            self._ensure_collection()
+        
+        # Always ensure collection exists to handle manual deletions/recreation
+        self._ensure_collection()
         return self._client
 
     def _ensure_collection(self) -> None:
-        """Create the notes collection if it doesn't exist."""
+        """Create the notes collection if it doesn't exist or has wrong dimension."""
         collections = self._client.get_collections().collections
         collection_names = [c.name for c in collections]
+
+        if COLLECTION_NAME in collection_names:
+            # Check if dimension matches
+            collection_info = self._client.get_collection(COLLECTION_NAME)
+            # Handle both single vector and multiple vectors (if any)
+            try:
+                current_size = collection_info.config.params.vectors.size
+                if current_size != EMBEDDING_DIMENSION:
+                    print(f"Dimension mismatch in Qdrant: expected {EMBEDDING_DIMENSION}, got {current_size}. Recreating collection...")
+                    self._client.delete_collection(COLLECTION_NAME)
+                    collection_names.remove(COLLECTION_NAME)
+            except (AttributeError, ValueError):
+                # If we can't find the size or something else is wrong, recreate just in case
+                pass
 
         if COLLECTION_NAME not in collection_names:
             self._client.create_collection(
@@ -95,6 +111,7 @@ class QdrantService:
         self,
         note_id: UUID,
         embedding: List[float],
+        content: str | None = None,
         title: str | None = None,
         source_type: str | None = None,
         note_type: str | None = None,
@@ -110,6 +127,7 @@ class QdrantService:
         Args:
             note_id: The note's UUID.
             embedding: The embedding vector.
+            content: Note content (sanitized/processed).
             title: Note title for display.
             source_type: Source type (text, image, voice).
             note_type: Note classification.
@@ -121,6 +139,7 @@ class QdrantService:
         """
         payload = {
             "note_id": str(note_id),
+            "content": content,
             "title": title,
             "source_type": source_type,
             "note_type": note_type,

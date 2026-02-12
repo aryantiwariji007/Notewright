@@ -18,6 +18,20 @@ elif os.path.exists(backend_local_path):
 from arq.connections import RedisSettings
 
 # Now we can import from backend
+from dotenv import load_dotenv
+
+# Load .env from project root
+dotenv_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '.env'))
+if os.path.exists(dotenv_path):
+    load_dotenv(dotenv_path)
+    print(f"[Worker] Loaded environment from {dotenv_path}")
+else:
+    # Try backend folder
+    dotenv_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', 'backend', '.env'))
+    if os.path.exists(dotenv_path):
+        load_dotenv(dotenv_path)
+        print(f"[Worker] Loaded environment from {dotenv_path}")
+
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from src.config import get_settings
@@ -26,6 +40,9 @@ from src.processing.embeddings import get_embeddings_service
 from src.processing.transcription import get_transcription_service
 from src.search.vector_store import get_qdrant_service
 from src.notes.repository import NoteRepository
+# Import models to ensure SQLAlchemy can resolve relationships
+from src.notes.models import Note, ActionItem, NoteMedia
+from src.customers.models import Customer, Company
 
 settings = get_settings()
 
@@ -262,8 +279,9 @@ class WorkerSettings:
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings(
-        host=os.getenv("REDIS_HOST", "redis"),
+        host=os.getenv("REDIS_HOST", "localhost"),
         port=int(os.getenv("REDIS_PORT", "6379")),
+        conn_timeout=30,  # Increased connection timeout
     )
     max_jobs = 5
-    job_timeout = 600  # 10 minutes for large files
+    job_timeout = 1200  # Increased to 20 minutes

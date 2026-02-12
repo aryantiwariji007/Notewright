@@ -4,6 +4,15 @@ export type ProcessingStatus = 'pending' | 'processing' | 'awaiting_context' | '
 export type ActionItemStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 export type ActionItemPriority = 'low' | 'medium' | 'high' | 'urgent';
 
+export interface Category {
+  id: string;
+  name: string;
+  description: string | null;
+  color: string | null;
+  icon: string | null;
+  parent_id: string | null;
+}
+
 export interface ActionItem {
   id: string;
   note_id: string;
@@ -72,6 +81,7 @@ export interface Note {
   updated_at: string;
   media: NoteMedia[];
   action_items: ActionItem[];
+  categories: Category[];
 }
 
 export interface NoteListItem {
@@ -85,6 +95,14 @@ export interface NoteListItem {
   note_date: string | null;
   created_at: string;
   note_metadata?: NoteMetadata;
+  categories: Category[];
+}
+
+export interface NoteUploadResponse {
+  id: string;
+  note_id: string;
+  job_id: string | null;
+  status: string;
 }
 
 export interface PaginatedNotes {
@@ -101,6 +119,7 @@ export interface NoteCreateInput {
   note_date?: string;
   user_context?: string;
   labels?: string[];
+  category_ids?: string[];
   output_preferences?: OutputPreferences;
 }
 
@@ -112,12 +131,14 @@ export interface NoteUpdateInput {
   tags?: string[];
   user_context?: string;
   labels?: string[];
+  category_ids?: string[];
   output_preferences?: OutputPreferences;
 }
 
 export interface AnalyzeRequest {
   user_context?: string;
   labels?: string[];
+  category_ids?: string[];
   output_preferences?: OutputPreferences;
 }
 
@@ -137,6 +158,7 @@ export interface NoteFilters {
   date_to?: string;
   search?: string;
   labels?: string[];
+  category_ids?: string[];
 }
 
 // Email Draft Types

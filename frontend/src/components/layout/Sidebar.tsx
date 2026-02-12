@@ -11,6 +11,7 @@ import {
   FolderTree,
   CheckSquare,
   Settings,
+  MessageSquare,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SearchBar } from '@/components/search/SearchBar';
@@ -20,6 +21,7 @@ const navigation = [
   { name: 'Dashboard', href: '/', icon: Home },
   { name: 'Notes', href: '/notes', icon: FileText },
   { name: 'Search', href: '/search', icon: Search },
+  { name: 'Chat', href: '/chat', icon: MessageSquare },
   { name: 'Action Items', href: '/action-items', icon: CheckSquare },
   { name: 'Customers', href: '/customers', icon: Users },
   { name: 'Categories', href: '/categories', icon: FolderTree },

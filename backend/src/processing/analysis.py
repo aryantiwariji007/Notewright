@@ -5,10 +5,71 @@ from dataclasses import dataclass
 from enum import Enum
 
 from anthropic import Anthropic
+from ollama import Client
 
 from src.config import get_settings
 
 settings = get_settings()
+
+
+PERSONA_INSTRUCTIONS = {
+    "general": "You are a helpful general-purpose assistant. Provide a balanced, objective analysis of the note.",
+    "software_developer": "You are a Senior Software Engineer. You care about technical architecture, implementation details, API contracts, tech debt, and bugs. You ignore fluff and focus on the 'how'.",
+    "sales_person": "You are a top-tier Sales Executive. You care about the deal, the client's budget, decision-makers, timelines, and pain points. You treat technical details as features/benefits.",
+    "executive": "You are a Chief of Staff. You care about the bottom line, strategic alignment, major risks, and resource allocation. You want the 'so what?' immediately.",
+    "legal_compliance": "You are a Risk & Compliance Officer. You are paranoid about liability, regulatory breaches, data privacy, and contractual obligations.",
+}
+
+BASE_SYSTEM_PROMPT = """🧠 BASE SYSTEM PROMPT
+You are an enterprise AI note analysis assistant.
+
+Strict rules:
+- Adopt your assigned PERSONA completely. Your tone, focus, and summary style must reflect this role.
+- Do not hallucinate.
+- Do not fabricate missing information.
+- If something is unclear, mark it as [unclear].
+- Return structured output.
+- Be concise but complete."""
+
+ANALYSIS_MODES = {
+    "summary": """🎯 Analysis Mode: SUMMARY
+Provide a structured summary of the note.
+CRITICAL: Write this summary strictly from your assigned PERSPECTIVE.
+- Developer: Summarize the technical stack, architecture, and engineering challenges.
+- Sales: Summarize the opportunity, client status, and commercial next steps.
+- Executive: Summarize the strategic value, risks, and requested decisions.
+- Legal: Summarize the contractual and compliance implications.
+- General: Provide a balanced overview of main points.""",
+    "action_items": """🎯 Analysis Mode: ACTION ITEMS
+Extract all actionable tasks from the note.
+For each action item, identify:
+- Task description
+- Assigned person (if mentioned)
+- Deadline (if mentioned)
+- Priority level (if inferable)""",
+    "risk": """🎯 Analysis Mode: RISK ANALYSIS
+Identify potential risks, blockers, or uncertainties mentioned in the note.
+Focus on:
+- Delivery risks, resource constraints, technical challenges, and dependencies.
+Categorize risks as High, Medium, or Low.""",
+    "technical": """🎯 Analysis Mode: TECHNICAL BREAKDOWN
+Extract all technical information from the note.
+Focus on:
+- Technologies, architecture decisions, APIs, data flow, and implementation constraints.""",
+    "sales": """🎯 Analysis Mode: SALES INSIGHTS
+Analyze the note from a sales and client-impact perspective.
+Focus on:
+- Client commitments, revenue implications, stakeholders, and follow-ups.""",
+    "executive_brief": """🎯 Analysis Mode: EXECUTIVE BRIEF
+Provide a high-level strategic overview suitable for senior leadership.
+Focus on: strategic objective, timeline, resource implications, and expected outcomes.""",
+    "compliance": """🎯 Analysis Mode: COMPLIANCE REVIEW
+Review the note from a legal and compliance perspective.
+Focus on: contractual commitments, regulatory concerns, policy violations, and legal risks.""",
+    "knowledge": """🎯 Analysis Mode: KNOWLEDGE EXTRACTION
+Extract structured knowledge suitable for a knowledge base.
+Identify: key entities, dates, decisions, and relationships."""
+}
 
 
 class NoteClassification(str, Enum):
@@ -67,36 +128,11 @@ class AnalysisResult:
     reminders: list[ReminderResult] | None = None
 
 
-# Default prompt (no user context)
-ANALYSIS_PROMPT = """Analyze the following note content and extract structured information.
-
-The note has been extracted from a handwritten or printed document and is formatted in Markdown.
-
-<note_content>
-{content}
-</note_content>
-
-Please analyze this note and provide:
-
-1. **Summary**: A concise 2-3 sentence summary of the main points
-2. **Classification**: Classify as one of: "meeting", "idea", "feature_request", or "general"
-3. **Action Items**: Extract any tasks, todos, or follow-ups. For each include:
-   - The action/task description
-   - Who it's assigned to (if mentioned)
-   - Due date (if mentioned, in YYYY-MM-DD format)
-   - Priority (low/medium/high/urgent based on context)
-4. **Key Information**: Important facts, decisions, dates, or numbers mentioned
-5. **Customers/People**: Any customer names, company names, or people mentioned
-6. **Suggested Tags**: Relevant tags for categorization
-
-Additional context for extracted notes:
-- Text marked as [unclear: ...] indicates portions that were difficult to read - interpret based on context
-- [diagram: ...] markers indicate visual elements that were present in the original document
-- The Markdown formatting reflects the original structure of the handwritten/printed note
-
+# Prompt components for JSON structure
+JSON_STRUCTURE_INSTRUCTIONS = """
 Respond with a JSON object in this exact format:
 {{
-    "summary": "Brief summary of the note content...",
+    "summary": "String - The high-level summary written strictly from the PERSPECTIVE of your assigned role/persona",
     "note_type": "meeting|idea|feature_request|general",
     "action_items": [
         {{
@@ -108,7 +144,7 @@ Respond with a JSON object in this exact format:
     ],
     "key_information": [
         "Key point 1",
-        "Key point 2"
+        "Key point 2 (Include risks, technical details, or sales insights here as requested)"
     ],
     "customers": [
         {{
@@ -122,17 +158,32 @@ Respond with a JSON object in this exact format:
     "sentiment": "positive|neutral|negative"
 }}
 
-Important:
-- Only include action items that are clearly actionable tasks
-- Be conservative with priority - only mark as "urgent" or "high" if explicitly indicated
-- Extract actual names mentioned, don't infer or guess
-- If no action items exist, return an empty array
-- Respond ONLY with the JSON object, no additional text"""
+Respond ONLY with the JSON object, no additional text."""
+
+# Default prompt (no user context)
+ANALYSIS_PROMPT = """{base_prompt}
+
+{persona_instruction}
+
+{mode_prompts}
+
+Analyze the following note content:
+
+<note_content>
+{content}
+</note_content>
+
+{json_instructions}"""
 
 
 # Context-aware prompt (when user provides context)
-CONTEXT_AWARE_PROMPT = """The user captured this note and provided the following context about what it is:
+CONTEXT_AWARE_PROMPT = """{base_prompt}
 
+{persona_instruction}
+
+{mode_prompts}
+
+The user provided the following context:
 <user_context>
 {user_context}
 </user_context>
@@ -141,78 +192,62 @@ CONTEXT_AWARE_PROMPT = """The user captured this note and provided the following
 {content}
 </note_content>
 
-Based on the user's context, analyze this note and extract relevant information.
 {extraction_instructions}
 
-Additional context for extracted notes:
-- Text marked as [unclear: ...] indicates portions that were difficult to read - interpret based on context
-- [diagram: ...] markers indicate visual elements that were present in the original document
-- Use the user's context to understand what matters - focus on information relevant to their stated purpose
-
-Respond with a JSON object in this exact format:
-{{
-    "summary": "Brief summary focused on the user's context...",
-    "note_type": "meeting|idea|feature_request|general",
-    "action_items": [
-        {{
-            "content": "Description of the task",
-            "assignee": "Person name or null",
-            "due_date": "YYYY-MM-DD or null",
-            "priority": "low|medium|high|urgent"
-        }}
-    ],
-    "reminders": [
-        {{
-            "content": "What to remember or follow up on",
-            "due_date": "YYYY-MM-DD or null",
-            "context": "Why this is important"
-        }}
-    ],
-    "key_information": [
-        "Key point 1",
-        "Key point 2"
-    ],
-    "customers": [
-        {{
-            "name": "Person or company name",
-            "company": "Company name or null",
-            "role": "Their role or null"
-        }}
-    ],
-    "companies": ["Company A", "Company B"],
-    "tags_suggested": ["tag1", "tag2"],
-    "sentiment": "positive|neutral|negative"
-}}
-
-Important:
-- Focus extraction on what's relevant to the user's stated context
-- Only include action items that are clearly actionable tasks
-- Be conservative with priority - only mark as "urgent" or "high" if explicitly indicated
-- If something is unclear, note it in key_information rather than guessing
-- Respond ONLY with the JSON object, no additional text"""
+{json_instructions}"""
 
 
-class ClaudeAnalysisService:
-    """Service for analyzing note content using Claude API."""
+class AIAnalysisService:
+    """Service for analyzing note content using AI (Claude or Ollama)."""
 
     def __init__(self, api_key: str | None = None):
         self.api_key = api_key or settings.anthropic_api_key
-        self._client: Anthropic | None = None
+        self._anthropic_client: Anthropic | None = None
+        self._ollama_client: Client | None = None
 
     @property
-    def client(self) -> Anthropic:
+    def anthropic_client(self) -> Anthropic:
         """Lazy-load the Anthropic client."""
-        if self._client is None:
+        if self._anthropic_client is None:
             if not self.api_key:
                 raise ValueError("Anthropic API key not configured")
-            self._client = Anthropic(api_key=self.api_key)
-        return self._client
+            self._anthropic_client = Anthropic(api_key=self.api_key)
+        return self._anthropic_client
+
+    @property
+    def ollama_client(self) -> Client:
+        """Lazy-load the Ollama client."""
+        if self._ollama_client is None:
+            self._ollama_client = Client(host=settings.ollama_base_url)
+        return self._ollama_client
+
+    def _analyze_with_gemini(self, prompt: str) -> AnalysisResult:
+        """Analyze content using Gemini API."""
+        try:
+            import google.generativeai as genai
+            genai.configure(api_key=settings.google_api_key)
+            model = genai.GenerativeModel("gemini-3-flash-preview")
+            
+            response = model.generate_content(
+                prompt,
+                generation_config=genai.GenerationConfig(
+                    response_mime_type="application/json",
+                    temperature=0.1
+                )
+            )
+            
+            return self._parse_response(response.text)
+        except Exception as e:
+            print(f"Gemini analysis error: {e}")
+            return self._create_empty_result()
 
     def analyze(
         self,
         content: str,
         user_context: str | None = None,
         output_preferences: dict | None = None,
+        persona: str | None = None,
+        modes: list[str] | None = None,
     ) -> AnalysisResult:
         """
         Analyze note content and extract structured information.
@@ -241,6 +276,26 @@ class ClaudeAnalysisService:
         if len(content) > max_content_length:
             content = content[:max_content_length] + "\n\n[Content truncated...]"
 
+        # Prepare persona instruction
+        persona = persona or settings.analysis_persona
+        persona_instruction = PERSONA_INSTRUCTIONS.get(persona, PERSONA_INSTRUCTIONS["general"])
+
+        # Map persona to default modes if needed
+        if not modes:
+            active_modes = ["summary", "action_items", "knowledge"]
+            if persona == "software_developer":
+                active_modes.append("technical")
+            elif persona == "sales_person":
+                active_modes.append("sales")
+            elif persona == "executive":
+                active_modes.append("executive_brief")
+            elif persona == "legal_compliance":
+                active_modes.append("compliance")
+        else:
+            active_modes = modes
+        
+        mode_prompts = "\n\n".join([ANALYSIS_MODES[m] for m in active_modes if m in ANALYSIS_MODES])
+
         # Build prompt based on whether user provided context
         if user_context:
             # Build extraction instructions based on preferences
@@ -259,7 +314,7 @@ class ClaudeAnalysisService:
                 extraction_parts.append(
                     "- **Key Information**: Important facts, decisions, dates, or numbers"
                 )
-
+            
             extraction_instructions = (
                 "The user wants you to extract:\n" + "\n".join(extraction_parts)
                 if extraction_parts
@@ -267,15 +322,53 @@ class ClaudeAnalysisService:
             )
 
             prompt = CONTEXT_AWARE_PROMPT.format(
+                base_prompt=BASE_SYSTEM_PROMPT,
+                persona_instruction=persona_instruction,
+                mode_prompts=mode_prompts,
                 user_context=user_context,
                 content=content,
                 extraction_instructions=extraction_instructions,
+                json_instructions=JSON_STRUCTURE_INSTRUCTIONS,
             )
         else:
-            prompt = ANALYSIS_PROMPT.format(content=content)
+            prompt = ANALYSIS_PROMPT.format(
+                base_prompt=BASE_SYSTEM_PROMPT,
+                persona_instruction=persona_instruction,
+                mode_prompts=mode_prompts,
+                content=content,
+                json_instructions=JSON_STRUCTURE_INSTRUCTIONS,
+            )
 
+        if settings.ai_provider == "gemini":
+            return self._analyze_with_gemini(prompt)
+        elif settings.ai_provider == "ollama":
+            return self._analyze_with_ollama(prompt)
+        else:
+            return self._analyze_with_claude(prompt)
+
+    def _analyze_with_ollama(self, prompt: str) -> AnalysisResult:
+        """Analyze using Ollama."""
         try:
-            response = self.client.messages.create(
+            response = self.ollama_client.chat(
+                model=settings.ollama_model,
+                messages=[
+                    {"role": "user", "content": prompt}
+                ],
+                format="json",  # Force JSON output
+                options={"temperature": 0.1}
+            )
+            
+            response_text = response['message']['content']
+            return self._parse_response(response_text)
+
+        except Exception as e:
+            print(f"Ollama analysis error: {e}")
+            return self._create_empty_result()
+
+    def _analyze_with_claude(self, prompt: str) -> AnalysisResult:
+        """Analyze using Claude."""
+        try:
+            response = self.anthropic_client.messages.create(
                 model="claude-sonnet-4-20250514",
                 max_tokens=2000,
                 messages=[
@@ -293,15 +386,19 @@ class ClaudeAnalysisService:
         except Exception as e:
             # Return a minimal result on error
             print(f"Claude analysis error: {e}")
-            return AnalysisResult(
-                summary=content[:200] + "..." if len(content) > 200 else content,
-                note_type="general",
-                action_items=[],
-                key_information=[],
-                customers=[],
-                companies=[],
-                tags_suggested=[],
-            )
+            return self._create_empty_result()
+
+    def _create_empty_result(self, summary: str = "Analysis failed") -> AnalysisResult:
+        """Create an empty result object."""
+        return AnalysisResult(
+            summary=summary,
+            note_type="general",
+            action_items=[],
+            key_information=[],
+            customers=[],
+            companies=[],
+            tags_suggested=[],
+        )
 
     def _parse_response(self, response_text: str) -> AnalysisResult:
         """Parse the JSON response from Claude."""
@@ -379,12 +476,12 @@ class ClaudeAnalysisService:
 
 
 # Singleton instance
-_analysis_service: ClaudeAnalysisService | None = None
+_analysis_service: AIAnalysisService | None = None
 
 
-def get_analysis_service() -> ClaudeAnalysisService:
+def get_analysis_service() -> AIAnalysisService:
     """Get or create analysis service instance."""
     global _analysis_service
     if _analysis_service is None:
-        _analysis_service = ClaudeAnalysisService()
+        _analysis_service = AIAnalysisService()
     return _analysis_service

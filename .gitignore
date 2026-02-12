@@ -68,3 +68,18 @@ logs/
 # OS
 .DS_Store
 Thumbs.db
+
+# Local Debug Scripts
+debug_*.py
+inspect_*.py
+*_output.txt
+response.json
+chat_test.json
+list_models.py
+
+# Ad-hoc Tests
+test_category_tree.py
+test_full_pipeline.py
+test_mappers.py
+test_vision.py
+create_test_data.py

@@ -16,6 +16,14 @@ export function useNote(id: string) {
     queryKey: ['notes', id],
     queryFn: () => notesApi.get(id),
     enabled: !!id,
+    // Poll every 3 seconds if the note is still processing or pending
+    refetchInterval: (query) => {
+      const note = query.state.data as Note | undefined;
+      if (note && (note.processing_status === 'processing' || note.processing_status === 'pending')) {
+        return 3000;
+      }
+      return false;
+    },
   });
 }
 

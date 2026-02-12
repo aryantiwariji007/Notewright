@@ -4,6 +4,8 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.notes.models import ActionItem, ActionItemStatus, Note, ProcessingStatus, SourceType
+from src.categories.models import Category
+from sqlalchemy import select
 from src.notes.repository import ActionItemRepository, NoteRepository
 from src.notes.schemas import (
     ActionItemResponse,
@@ -50,6 +52,12 @@ class NoteService:
             output_preferences=data.output_preferences.model_dump() if data.output_preferences else None,
             note_metadata=note_metadata,
         )
+
+        if data.category_ids:
+            result = await self.session.execute(
+                select(Category).where(Category.id.in_(data.category_ids))
+            )
+            note.categories = list(result.scalars().all())
 
         note = await self.repository.create(note)
         return NoteResponse.model_validate(note)
@@ -130,6 +138,15 @@ class NoteService:
             note.user_context = data.user_context
         if data.output_preferences is not None:
             note.output_preferences = data.output_preferences.model_dump()
+        
+        if data.category_ids is not None:
+            if not data.category_ids:
+                note.categories = []
+            else:
+                result = await self.session.execute(
+                    select(Category).where(Category.id.in_(data.category_ids))
+                )
+                note.categories = list(result.scalars().all())
 
         note = await self.repository.update(note)
 

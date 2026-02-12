@@ -21,11 +21,16 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
 
     # AI Services
+    ai_provider: str = "ollama"  # "ollama", "anthropic", or "gemini"
     anthropic_api_key: str = ""
+    google_api_key: str = ""
+    ollama_base_url: str = "http://host.docker.internal:11434"
+    ollama_model: str = "llama3.2"
 
     # Processing
     whisper_model: str = "base"
     storage_path: str = "./storage"
+    ocr_engine: str = "paddle"  # "paddle" or "easyocr"
 
     # Vision extraction settings
     vision_model: str = "claude-sonnet-4-20250514"  # Best balance of speed/accuracy
@@ -35,6 +40,9 @@ class Settings(BaseSettings):
     # Application
     debug: bool = False
     api_v1_prefix: str = "/api/v1"
+
+    # Analysis Settings
+    analysis_persona: str = "general"  # "general", "software_developer", "sales_person"
 
     # CORS
     cors_origins: list[str] = ["http://localhost:3000"]

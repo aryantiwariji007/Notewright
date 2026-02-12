@@ -75,7 +75,7 @@ class UploadService:
         note_date: datetime | None = None,
         crop_data: str | None = None,
         process_immediately: bool = True,
-    ) -> NoteResponse:
+    ) -> dict:
         """
         Upload a single file and create a note.
 
@@ -87,7 +87,7 @@ class UploadService:
             process_immediately: Whether to process the file immediately
 
         Returns:
-            NoteResponse with the created note
+            Dictionary with note_id, job_id, and status
         """
         # Read file content to get size
         content = await file.read()
@@ -136,19 +136,28 @@ class UploadService:
         await self.session.commit()
         await self.session.refresh(note)
 
-        # Process immediately if requested
+        # Enqueue job if requested
+        job_id = None
         if process_immediately:
-            await self.pipeline.process_note(note.id)
-            await self.session.refresh(note)
+            from src.shared.queue import enqueue_job
+            job_id = await enqueue_job("process_note_task", str(note.id))
+            if job_id:
+                # Update status to processing since job is enqueued
+                note.processing_status = ProcessingStatus.PROCESSING.value
+                await self.session.commit()
 
-        return NoteResponse.model_validate(note)
+        return {
+            "note_id": note.id,
+            "job_id": job_id,
+            "status": note.processing_status
+        }
 
     async def upload_batch(
         self,
         files: list[UploadFile],
         title_prefix: str | None = None,
         note_date: datetime | None = None,
-    ) -> list[NoteResponse]:
+    ) -> list[dict]:
         """
         Upload multiple files as a batch.
 
@@ -158,7 +167,7 @@ class UploadService:
             note_date: Optional date for all notes
 
         Returns:
-            List of NoteResponse objects
+            List of dictionaries with note_id, job_id, and status
         """
         if not files:
             raise BadRequestError("No files provided")
@@ -169,12 +178,12 @@ class UploadService:
         results = []
         for i, file in enumerate(files, 1):
             title = f"{title_prefix} - Page {i}" if title_prefix else f"Page {i}"
-            note = await self.upload_single(
+            result = await self.upload_single(
                 file=file,
                 title=title,
                 note_date=note_date,
                 process_immediately=True,
             )
-            results.append(note)
+            results.append(result)
 
         return results

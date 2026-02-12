@@ -96,6 +96,35 @@ async def combined_search(
     )
 
 
+@router.get("", response_model=SearchResponse)
+async def search(
+    q: str = Query(..., min_length=1, description="Search query"),
+    limit: int = Query(20, ge=1, le=100, description="Maximum results"),
+    source_type: Optional[str] = Query(None, description="Filter by source type"),
+    note_type: Optional[str] = Query(None, description="Filter by note type"),
+    date_from: Optional[datetime] = Query(None, description="Filter from date"),
+    date_to: Optional[datetime] = Query(None, description="Filter to date"),
+    tags: Optional[List[str]] = Query(None, description="Filter by tags"),
+    semantic_weight: float = Query(0.7, ge=0.0, le=1.0, description="Weight for semantic results"),
+    service: SearchService = Depends(get_search_service),
+) -> SearchResponse:
+    """
+    Unified search endpoint.
+    
+    Performs combined semantic and full-text search with filtering.
+    """
+    return await service.combined_search(
+        query=q,
+        limit=limit,
+        source_type=source_type,
+        note_type=note_type,
+        date_from=date_from,
+        date_to=date_to,
+        tags=tags,
+        semantic_weight=semantic_weight,
+    )
+
+
 @router.get("/quick", response_model=SearchResponse)
 async def quick_search(
     q: str = Query(..., min_length=1, description="Search query"),

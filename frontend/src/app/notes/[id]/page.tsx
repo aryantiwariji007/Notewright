@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useState, KeyboardEvent } from 'react';
+import { use, useState, useEffect, KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -31,6 +31,7 @@ import {
   Mail,
   Copy,
   Check,
+  FolderTree,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -50,8 +51,8 @@ import {
   getStatusColor,
   getPriorityColor,
 } from '@/lib/utils';
-import { notesApi } from '@/lib/api';
-import type { NoteType, OutputPreferences, Reminder, EmailStyle, EmailDraftResponse } from '@/types/note';
+import { notesApi, categoriesApi } from '@/lib/api';
+import type { NoteType, OutputPreferences, Reminder, EmailStyle, EmailDraftResponse, Category } from '@/types/note';
 import {
   getEmailSettings,
   saveEmailSettings,
@@ -101,6 +102,8 @@ export default function NoteDetailPage({
   const [editedType, setEditedType] = useState<NoteType | ''>('');
   const [editedTags, setEditedTags] = useState<string[]>([]);
   const [newTag, setNewTag] = useState('');
+  const [allCategories, setAllCategories] = useState<Category[]>([]);
+  const [editedCategoryIds, setEditedCategoryIds] = useState<string[]>([]);
 
   // Context input state (for awaiting_context status)
   const [userContext, setUserContext] = useState('');
@@ -129,6 +132,18 @@ export default function NoteDetailPage({
   const [emailUserName, setEmailUserName] = useState<string>(() => getEmailSettings().userName);
   const [emailDraft, setEmailDraft] = useState<EmailDraftResponse | null>(null);
   const [copiedToClipboard, setCopiedToClipboard] = useState(false);
+
+  useEffect(() => {
+    const fetchAllCategories = async () => {
+      try {
+        const categories = await categoriesApi.list();
+        setAllCategories(categories);
+      } catch (err) {
+        console.error('Failed to fetch categories:', err);
+      }
+    };
+    fetchAllCategories();
+  }, []);
 
   const handleDelete = async () => {
     if (confirm('Are you sure you want to delete this note?')) {
@@ -229,6 +244,7 @@ export default function NoteDetailPage({
     setEditedDate(note.note_date ? note.note_date.split('T')[0] : '');
     setEditedType((note.note_type as NoteType) || '');
     setEditedTags(note.note_metadata?.user_tags || []);
+    setEditedCategoryIds(note.categories?.map(c => c.id) || []);
     setNewTag('');
     setIsEditing(true);
   };
@@ -240,6 +256,7 @@ export default function NoteDetailPage({
     setEditedDate('');
     setEditedType('');
     setEditedTags([]);
+    setEditedCategoryIds([]);
     setNewTag('');
   };
 
@@ -254,13 +271,14 @@ export default function NoteDetailPage({
         note_date: editedDate || undefined,
         note_type: editedType || undefined,
         tags: editedTags,
+        category_ids: editedCategoryIds,
       },
     });
     setIsEditing(false);
 
     // Re-analyze only if content changed to update summary, key points, action items, etc.
     if (contentChanged) {
-      await analyzeNote.mutateAsync(id);
+      await analyzeNote.mutateAsync({ id });
     }
   };
 
@@ -462,8 +480,8 @@ export default function NoteDetailPage({
                 {updateNote.isPending
                   ? 'Saving...'
                   : analyzeNote.isPending
-                  ? 'Analyzing...'
-                  : 'Save All'}
+                    ? 'Analyzing...'
+                    : 'Save All'}
               </Button>
             </>
           ) : (
@@ -806,7 +824,7 @@ export default function NoteDetailPage({
                 <div className="p-4 border-t border-gray-200 flex gap-2">
                   <Button
                     onClick={handleCopyToClipboard}
-                    variant={copiedToClipboard ? 'default' : 'outline'}
+                    variant={copiedToClipboard ? 'primary' : 'outline'}
                   >
                     {copiedToClipboard ? (
                       <>
@@ -1002,12 +1020,11 @@ export default function NoteDetailPage({
                     </select>
                   </div>
 
-                  {/* Tags Editor */}
                   <div className="flex-1 min-w-[200px]">
                     <label className="text-sm font-medium text-gray-700 block mb-2">Tags:</label>
                     <div className="flex flex-wrap gap-2 items-center">
                       {editedTags.map((tag) => (
-                        <Badge key={tag} variant="default" className="flex items-center gap-1">
+                        <Badge key={tag} variant="outline" className="flex items-center gap-1">
                           {tag}
                           <button
                             type="button"
@@ -1039,6 +1056,53 @@ export default function NoteDetailPage({
                       </div>
                     </div>
                   </div>
+
+                  {/* Categories Editor */}
+                  <div className="flex-1 min-w-[200px]">
+                    <label className="text-sm font-medium text-gray-700 block mb-2">Categories:</label>
+                    <div className="flex flex-wrap gap-2 items-center">
+                      {editedCategoryIds.map((catId) => {
+                        const cat = allCategories.find(c => c.id === catId);
+                        if (!cat) return null;
+                        return (
+                          <Badge
+                            key={catId}
+                            variant="outline"
+                            className="flex items-center gap-1"
+                            style={{ backgroundColor: `${cat.color}15`, color: cat.color || '#3b82f6', borderColor: `${cat.color}30` }}
+                          >
+                            <Tag className="w-3 h-3 mr-1" />
+                            {cat.name}
+                            <button
+                              type="button"
+                              onClick={() => setEditedCategoryIds(editedCategoryIds.filter(id => id !== catId))}
+                              className="ml-1 hover:text-red-600"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </Badge>
+                        );
+                      })}
+                      <select
+                        className="border border-gray-300 rounded px-2 py-1 text-sm bg-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val && !editedCategoryIds.includes(val)) {
+                            setEditedCategoryIds([...editedCategoryIds, val]);
+                          }
+                          e.target.value = "";
+                        }}
+                      >
+                        <option value="">Add category...</option>
+                        {allCategories
+                          .filter(cat => !editedCategoryIds.includes(cat.id))
+                          .map(cat => (
+                            <option key={cat.id} value={cat.id}>{cat.name}</option>
+                          ))
+                        }
+                      </select>
+                    </div>
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -1068,134 +1132,139 @@ export default function NoteDetailPage({
           </Card>
 
           {/* Action Items */}
-          {note.action_items.length > 0 && (
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <CheckSquare className="w-5 h-5 text-green-600" />
-                  <h2 className="font-semibold text-gray-900">
-                    Action Items ({note.action_items.length})
-                  </h2>
-                </div>
-              </CardHeader>
-              <CardContent className="p-0">
-                <ul className="divide-y divide-gray-200">
-                  {note.action_items.map((item) => (
-                    <li key={item.id} className="px-6 py-4">
-                      <div className="flex items-start gap-3">
-                        <input
-                          type="checkbox"
-                          checked={item.status === 'completed'}
-                          onChange={() =>
-                            handleToggleActionItem(item.id, item.status)
-                          }
-                          className="mt-1 h-4 w-4 text-primary-600 rounded border-gray-300 cursor-pointer"
-                        />
-                        <div className="flex-1">
-                          <p
-                            className={`text-gray-900 ${
-                              item.status === 'completed'
+          {
+            note.action_items.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <CheckSquare className="w-5 h-5 text-green-600" />
+                    <h2 className="font-semibold text-gray-900">
+                      Action Items ({note.action_items.length})
+                    </h2>
+                  </div>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <ul className="divide-y divide-gray-200">
+                    {note.action_items.map((item) => (
+                      <li key={item.id} className="px-6 py-4">
+                        <div className="flex items-start gap-3">
+                          <input
+                            type="checkbox"
+                            checked={item.status === 'completed'}
+                            onChange={() =>
+                              handleToggleActionItem(item.id, item.status)
+                            }
+                            className="mt-1 h-4 w-4 text-primary-600 rounded border-gray-300 cursor-pointer"
+                          />
+                          <div className="flex-1">
+                            <p
+                              className={`text-gray-900 ${item.status === 'completed'
                                 ? 'line-through text-gray-500'
                                 : ''
-                            }`}
-                          >
-                            {item.content}
-                          </p>
-                          <div className="mt-1 flex items-center gap-2 flex-wrap">
-                            <Badge className={getPriorityColor(item.priority)}>
-                              {item.priority}
-                            </Badge>
-                            {item.assignee && (
-                              <span className="text-xs text-gray-500">
-                                Assigned to: {item.assignee}
-                              </span>
-                            )}
-                            {item.due_date && (
-                              <span className="text-xs text-gray-500">
-                                Due: {formatDateTime(item.due_date)}
-                              </span>
-                            )}
+                                }`}
+                            >
+                              {item.content}
+                            </p>
+                            <div className="mt-1 flex items-center gap-2 flex-wrap">
+                              <Badge className={getPriorityColor(item.priority)}>
+                                {item.priority}
+                              </Badge>
+                              {item.assignee && (
+                                <span className="text-xs text-gray-500">
+                                  Assigned to: {item.assignee}
+                                </span>
+                              )}
+                              {item.due_date && (
+                                <span className="text-xs text-gray-500">
+                                  Due: {formatDateTime(item.due_date)}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          )}
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )
+          }
 
           {/* No Analysis Notice (only show for completed status without analysis) */}
-          {!hasAnalysis && note.processing_status === 'completed' && (
-            <Card>
-              <CardContent className="py-8 text-center">
-                <Sparkles className="w-12 h-12 mx-auto text-gray-300 mb-3" />
-                <p className="text-gray-600 mb-4">
-                  This note hasn't been analyzed yet.
-                </p>
-                <Button onClick={() => setShowReanalyze(true)}>
-                  <Sparkles className="w-4 h-4 mr-2" />
-                  Analyze with Context
-                </Button>
-              </CardContent>
-            </Card>
-          )}
+          {
+            !hasAnalysis && note.processing_status === 'completed' && (
+              <Card>
+                <CardContent className="py-8 text-center">
+                  <Sparkles className="w-12 h-12 mx-auto text-gray-300 mb-3" />
+                  <p className="text-gray-600 mb-4">
+                    This note hasn't been analyzed yet.
+                  </p>
+                  <Button onClick={() => setShowReanalyze(true)}>
+                    <Sparkles className="w-4 h-4 mr-2" />
+                    Analyze with Context
+                  </Button>
+                </CardContent>
+              </Card>
+            )
+          }
 
           {/* Re-analyze Section */}
-          {(showReanalyze || (hasAnalysis && note.processing_status === 'completed')) && (
-            <Card className="border-dashed">
-              <CardHeader>
-                <button
-                  onClick={() => setShowReanalyze(!showReanalyze)}
-                  className="flex items-center gap-2 w-full text-left"
-                >
-                  {showReanalyze ? (
-                    <ChevronDown className="w-5 h-5 text-gray-600" />
-                  ) : (
-                    <ChevronRight className="w-5 h-5 text-gray-600" />
-                  )}
-                  <RefreshCw className="w-5 h-5 text-gray-600" />
-                  <h2 className="font-semibold text-gray-900">Re-analyze with New Context</h2>
-                </button>
-              </CardHeader>
-              {showReanalyze && (
-                <CardContent className="space-y-4">
-                  {note.user_context && (
-                    <div className="p-3 bg-gray-50 rounded-lg">
-                      <p className="text-xs text-gray-500 mb-1">Previous context:</p>
-                      <p className="text-sm text-gray-700">{note.user_context}</p>
+          {
+            (showReanalyze || (hasAnalysis && note.processing_status === 'completed')) && (
+              <Card className="border-dashed">
+                <CardHeader>
+                  <button
+                    onClick={() => setShowReanalyze(!showReanalyze)}
+                    className="flex items-center gap-2 w-full text-left"
+                  >
+                    {showReanalyze ? (
+                      <ChevronDown className="w-5 h-5 text-gray-600" />
+                    ) : (
+                      <ChevronRight className="w-5 h-5 text-gray-600" />
+                    )}
+                    <RefreshCw className="w-5 h-5 text-gray-600" />
+                    <h2 className="font-semibold text-gray-900">Re-analyze with New Context</h2>
+                  </button>
+                </CardHeader>
+                {showReanalyze && (
+                  <CardContent className="space-y-4">
+                    {note.user_context && (
+                      <div className="p-3 bg-gray-50 rounded-lg">
+                        <p className="text-xs text-gray-500 mb-1">Previous context:</p>
+                        <p className="text-sm text-gray-700">{note.user_context}</p>
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        Update context (optional)
+                      </label>
+                      <textarea
+                        value={reanalyzeContext}
+                        onChange={(e) => setReanalyzeContext(e.target.value)}
+                        placeholder="Provide new or updated context for re-analysis..."
+                        className="w-full p-3 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-y min-h-[80px]"
+                      />
                     </div>
-                  )}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Update context (optional)
-                    </label>
-                    <textarea
-                      value={reanalyzeContext}
-                      onChange={(e) => setReanalyzeContext(e.target.value)}
-                      placeholder="Provide new or updated context for re-analysis..."
-                      className="w-full p-3 border border-gray-300 rounded-md focus:ring-2 focus:ring-primary-500 focus:border-transparent resize-y min-h-[80px]"
-                    />
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Button onClick={handleReanalyze} disabled={analyzeNote.isPending}>
-                      <RefreshCw className={`w-4 h-4 mr-2 ${analyzeNote.isPending ? 'animate-spin' : ''}`} />
-                      {analyzeNote.isPending ? 'Analyzing...' : 'Re-analyze'}
-                    </Button>
-                    <Button variant="ghost" onClick={() => setShowReanalyze(false)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </CardContent>
-              )}
-            </Card>
-          )}
-        </div>
+                    <div className="flex items-center gap-3">
+                      <Button onClick={handleReanalyze} disabled={analyzeNote.isPending}>
+                        <RefreshCw className={`w-4 h-4 mr-2 ${analyzeNote.isPending ? 'animate-spin' : ''}`} />
+                        {analyzeNote.isPending ? 'Analyzing...' : 'Re-analyze'}
+                      </Button>
+                      <Button variant="ghost" onClick={() => setShowReanalyze(false)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </CardContent>
+                )}
+              </Card>
+            )
+          }
+        </div >
 
         {/* Sidebar */}
-        <div className="space-y-6">
+        < div className="space-y-6" >
           {/* Status */}
-          <Card>
+          < Card >
             <CardHeader>
               <h2 className="font-semibold text-gray-900">Status</h2>
             </CardHeader>
@@ -1221,8 +1290,8 @@ export default function NoteDetailPage({
                         keyInfo.sentiment === 'positive'
                           ? 'success'
                           : keyInfo.sentiment === 'negative'
-                          ? 'error'
-                          : 'default'
+                            ? 'error'
+                            : 'default'
                       }
                     >
                       {keyInfo.sentiment}
@@ -1231,142 +1300,183 @@ export default function NoteDetailPage({
                 )}
               </div>
             </CardContent>
-          </Card>
+          </Card >
+
+          {/* Categories */}
+          {
+            note.categories && note.categories.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <FolderTree className="w-5 h-5 text-primary-600" />
+                    <h2 className="font-semibold text-gray-900">Categories</h2>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="flex flex-wrap gap-2">
+                    {note.categories.map((cat) => (
+                      <Badge
+                        key={cat.id}
+                        variant="outline"
+                        className="flex items-center gap-1"
+                        style={{ backgroundColor: `${cat.color}15`, color: cat.color || '#3b82f6', borderColor: `${cat.color}30` }}
+                      >
+                        <Tag className="w-3 h-3 mr-1" />
+                        {cat.name}
+                      </Badge>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          }
 
           {/* Detected Customers/Companies */}
-          {((entities?.customers && entities.customers.length > 0) ||
-            (entities?.companies && entities.companies.length > 0)) && (
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <Users className="w-5 h-5 text-gray-600" />
-                  <h2 className="font-semibold text-gray-900">
-                    People & Companies
-                  </h2>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {entities?.customers?.map((customer, index) => (
-                    <div key={index} className="flex items-start gap-2">
-                      <Users className="w-4 h-4 text-gray-400 mt-0.5" />
-                      <div>
-                        <p className="text-sm font-medium text-gray-900">
-                          {customer.name}
-                        </p>
-                        {(customer.company || customer.role) && (
-                          <p className="text-xs text-gray-500">
-                            {[customer.role, customer.company]
-                              .filter(Boolean)
-                              .join(' at ')}
+          {
+            ((entities?.customers && entities.customers.length > 0) ||
+              (entities?.companies && entities.companies.length > 0)) && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <Users className="w-5 h-5 text-gray-600" />
+                    <h2 className="font-semibold text-gray-900">
+                      People & Companies
+                    </h2>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {entities?.customers?.map((customer, index) => (
+                      <div key={index} className="flex items-start gap-2">
+                        <Users className="w-4 h-4 text-gray-400 mt-0.5" />
+                        <div>
+                          <p className="text-sm font-medium text-gray-900">
+                            {customer.name}
                           </p>
-                        )}
+                          {(customer.company || customer.role) && (
+                            <p className="text-xs text-gray-500">
+                              {[customer.role, customer.company]
+                                .filter(Boolean)
+                                .join(' at ')}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                  {entities?.companies?.map((company, index) => (
-                    <div key={index} className="flex items-center gap-2">
-                      <Building2 className="w-4 h-4 text-gray-400" />
-                      <span className="text-sm text-gray-700">{company}</span>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
+                    ))}
+                    {entities?.companies?.map((company, index) => (
+                      <div key={index} className="flex items-center gap-2">
+                        <Building2 className="w-4 h-4 text-gray-400" />
+                        <span className="text-sm text-gray-700">{company}</span>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          }
 
           {/* User Context */}
-          {note.user_context && (
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <MessageSquare className="w-5 h-5 text-blue-600" />
-                  <h2 className="font-semibold text-gray-900">Context</h2>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-gray-700">{note.user_context}</p>
-              </CardContent>
-            </Card>
-          )}
+          {
+            note.user_context && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <MessageSquare className="w-5 h-5 text-blue-600" />
+                    <h2 className="font-semibold text-gray-900">Context</h2>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-gray-700">{note.user_context}</p>
+                </CardContent>
+              </Card>
+            )
+          }
 
           {/* Labels */}
-          {note.note_metadata?.labels && note.note_metadata.labels.length > 0 && (
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <Tag className="w-5 h-5 text-purple-600" />
-                  <h2 className="font-semibold text-gray-900">Labels</h2>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="flex flex-wrap gap-2">
-                  {note.note_metadata.labels.map((label, index) => (
-                    <Badge key={index} variant="primary">
-                      {label}
-                    </Badge>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
+          {
+            note.note_metadata?.labels && note.note_metadata.labels.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <Tag className="w-5 h-5 text-purple-600" />
+                    <h2 className="font-semibold text-gray-900">Labels</h2>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="flex flex-wrap gap-2">
+                    {note.note_metadata.labels.map((label, index) => (
+                      <Badge key={index} variant="primary">
+                        {label}
+                      </Badge>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          }
 
           {/* User Tags */}
-          {note.note_metadata?.user_tags && note.note_metadata.user_tags.length > 0 && (
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <Tag className="w-5 h-5 text-primary-600" />
-                  <h2 className="font-semibold text-gray-900">Tags</h2>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="flex flex-wrap gap-2">
-                  {note.note_metadata.user_tags.map((tag, index) => (
-                    <Badge key={index} variant="default">
-                      {tag}
-                    </Badge>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
+          {
+            note.note_metadata?.user_tags && note.note_metadata.user_tags.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <Tag className="w-5 h-5 text-primary-600" />
+                    <h2 className="font-semibold text-gray-900">Tags</h2>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="flex flex-wrap gap-2">
+                    {note.note_metadata.user_tags.map((tag, index) => (
+                      <Badge key={index} variant="default">
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          }
 
           {/* AI Suggested Tags */}
-          {keyInfo?.tags_suggested && keyInfo.tags_suggested.length > 0 && (
-            <Card>
-              <CardHeader>
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-5 h-5 text-gray-600" />
-                  <h2 className="font-semibold text-gray-900">AI Suggested Tags</h2>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="flex flex-wrap gap-2">
-                  {keyInfo.tags_suggested.map((tag, index) => (
-                    <Badge key={index} variant="default">
-                      {tag}
-                    </Badge>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          )}
+          {
+            keyInfo?.tags_suggested && keyInfo.tags_suggested.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-gray-600" />
+                    <h2 className="font-semibold text-gray-900">AI Suggested Tags</h2>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="flex flex-wrap gap-2">
+                    {keyInfo.tags_suggested.map((tag, index) => (
+                      <Badge key={index} variant="default">
+                        {tag}
+                      </Badge>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          }
 
           {/* Processing Error */}
-          {note.processing_error && (
-            <Card className="border-red-200">
-              <CardHeader>
-                <div className="flex items-center gap-2 text-red-600">
-                  <AlertCircle className="w-5 h-5" />
-                  <h2 className="font-semibold">Processing Error</h2>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-red-600">{note.processing_error}</p>
-              </CardContent>
-            </Card>
-          )}
+          {
+            note.processing_error && (
+              <Card className="border-red-200">
+                <CardHeader>
+                  <div className="flex items-center gap-2 text-red-600">
+                    <AlertCircle className="w-5 h-5" />
+                    <h2 className="font-semibold">Processing Error</h2>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-red-600">{note.processing_error}</p>
+                </CardContent>
+              </Card>
+            )
+          }
 
           {/* Timestamps */}
           <Card>
@@ -1386,8 +1496,8 @@ export default function NoteDetailPage({
               </div>
             </CardContent>
           </Card>
-        </div>
-      </div>
-    </div>
+        </div >
+      </div >
+    </div >
   );
 }

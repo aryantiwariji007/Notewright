@@ -58,7 +58,7 @@ class SearchService:
             return SearchResponse(results=[], total=0, query=query)
 
         # Generate query embedding
-        query_embedding = self._embeddings_service.embed_text(query)
+        query_embedding = self._embeddings_service.embed_query(query)
 
         # Search in Qdrant
         results = self._qdrant_service.search(

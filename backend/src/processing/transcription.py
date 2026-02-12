@@ -52,13 +52,15 @@ class TranscriptionService:
         Returns:
             dict with text, language, and duration
         """
+        audio_path = Path(audio_path)
+        
         model = self._load_model()
-        audio_path = str(audio_path)
+        audio_path_str = str(audio_path)
 
         if self._use_faster_whisper:
-            return self._transcribe_faster_whisper(model, audio_path)
+            return self._transcribe_faster_whisper(model, audio_path_str)
         else:
-            return self._transcribe_openai_whisper(model, audio_path)
+            return self._transcribe_openai_whisper(model, audio_path_str)
 
     def _transcribe_faster_whisper(self, model, audio_path: str) -> dict:
         """Transcribe using faster-whisper."""

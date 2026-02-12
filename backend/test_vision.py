@@ -23,10 +23,19 @@ def main():
     print(f"API key configured: {'Yes' if settings.anthropic_api_key else 'No'}")
     print("-" * 50)
 
-    # Initialize vision service with settings from fresh instance
+    # Initialize vision service - let it load its own defaults from settings
+    # unless we want to override them.
+    provider = settings.ai_provider
+    api_key = settings.google_api_key if provider == "gemini" else settings.anthropic_api_key
+    model = "gemini-3-flash-preview" if provider == "gemini" else settings.vision_model
+
+    print(f"Using provider: {provider}")
+    print(f"Using model: {model}")
+
     vision = VisionExtractionService(
-        api_key=settings.anthropic_api_key,
-        model=settings.vision_model,
+        provider=provider,
+        api_key=api_key,
+        model=model,
         max_tokens=settings.vision_max_tokens,
     )
 

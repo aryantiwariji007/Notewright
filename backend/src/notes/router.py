@@ -20,6 +20,7 @@ from src.notes.schemas import (
     NoteProcessingStatus,
     NoteResponse,
     NoteUpdate,
+    NoteUploadResponse,
     PaginatedNotesResponse,
 )
 from src.notes.service import ActionItemService, NoteService
@@ -65,6 +66,7 @@ async def list_notes(
     date_to: datetime | None = Query(None, description="Filter notes to date"),
     search: str | None = Query(None, description="Search in title and content"),
     labels: list[str] | None = Query(None, description="Filter by labels"),
+    category_ids: list[UUID] | None = Query(None, description="Filter by categories"),
     service: NoteService = Depends(get_note_service),
 ) -> PaginatedNotesResponse:
     """List notes with pagination and filters."""
@@ -76,6 +78,7 @@ async def list_notes(
         date_to=date_to,
         search=search,
         labels=labels,
+        category_ids=category_ids,
     )
     return await service.list_notes(page=page, page_size=page_size, filters=filters)
 
@@ -89,14 +92,14 @@ async def create_note(
     return await service.create_from_text(data)
 
 
-@router.post("/upload", response_model=NoteResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/upload", response_model=NoteUploadResponse, status_code=status.HTTP_201_CREATED)
 async def upload_note(
     file: UploadFile = File(..., description="Image or audio file to upload"),
     title: str | None = Form(None, description="Optional title for the note"),
     note_date: datetime | None = Form(None, description="Optional date for the note"),
     crop_data: str | None = Form(None, description="Optional JSON crop coordinates"),
     service: UploadService = Depends(get_upload_service),
-) -> NoteResponse:
+) -> NoteUploadResponse:
     """
     Upload an image or audio file to create a note.
 
@@ -107,79 +110,42 @@ async def upload_note(
     The file will be processed (OCR for images, transcription for audio)
     and the extracted text will be stored in the note.
     """
-    return await service.upload_single(
+    result = await service.upload_single(
         file=file,
         title=title,
         note_date=note_date,
         crop_data=crop_data,
     )
+    return NoteUploadResponse(**result)
 
 
-@router.post("/upload/batch", response_model=list[NoteResponse], status_code=status.HTTP_201_CREATED)
+@router.post("/upload/batch", response_model=list[NoteUploadResponse], status_code=status.HTTP_201_CREATED)
 async def upload_batch(
     files: list[UploadFile] = File(..., description="Multiple files to upload"),
     title_prefix: str | None = Form(None, description="Prefix for note titles"),
     note_date: datetime | None = Form(None, description="Date for all notes"),
     service: UploadService = Depends(get_upload_service),
-) -> list[NoteResponse]:
+) -> list[NoteUploadResponse]:
     """
     Upload multiple files as a batch.
 
     Each file will be processed and create a separate note.
     Maximum 20 files per batch.
     """
-    return await service.upload_batch(
+    results = await service.upload_batch(
         files=files,
         title_prefix=title_prefix,
         note_date=note_date,
     )
+    return [NoteUploadResponse(**r) for r in results]
 
 
-@router.post("/{note_id}/reprocess", response_model=NoteResponse)
+@router.post("/{note_id}/reprocess", response_model=NoteUploadResponse)
 async def reprocess_note(
     note_id: UUID,
     session: AsyncSession = Depends(get_async_session),
-) -> NoteResponse:
+) -> NoteUploadResponse:
     """Reprocess a note (re-run OCR/transcription)."""
-    from src.processing.pipeline import ProcessingPipeline
-    from src.notes.repository import NoteRepository
-
-    repo = NoteRepository(session)
-    note = await repo.get_by_id(note_id)
-
-    if not note:
-        from src.shared.exceptions import NotFoundError
-        raise NotFoundError("Note", str(note_id))
-
-    if not note.media:
-        from src.shared.exceptions import BadRequestError
-        raise BadRequestError("Note has no media to reprocess")
-
-    pipeline = ProcessingPipeline(session)
-    await pipeline.process_note(note_id)
-
-    note = await repo.get_by_id(note_id)
-    return NoteResponse.model_validate(note)
-
-
-@router.post("/{note_id}/analyze", response_model=NoteResponse)
-async def analyze_note(
-    note_id: UUID,
-    request: AnalyzeRequest | None = None,
-    session: AsyncSession = Depends(get_async_session),
-) -> NoteResponse:
-    """
-    Run AI analysis on a note with optional user context.
-
-    The user can provide:
-    - user_context: What this note is about (e.g., "Meeting with accountant about Q4 taxes")
-    - output_preferences: What to extract (action_items, reminders, key_information)
-    - labels: User-defined labels for the note
-
-    Analysis will use the provided context to better understand and extract relevant info.
-    Existing action items will be replaced with newly extracted ones.
-    """
-    from src.processing.pipeline import ProcessingPipeline
     from src.notes.repository import NoteRepository
     from src.shared.exceptions import NotFoundError, BadRequestError
 
@@ -189,29 +155,66 @@ async def analyze_note(
     if not note:
         raise NotFoundError("Note", str(note_id))
 
-    if not note.processed_content and not note.raw_content:
-        raise BadRequestError("Note has no content to analyze")
+    if not note.media:
+        raise BadRequestError("Note has no media to reprocess")
 
-    # Use capture_only=False since we're explicitly running analysis now
-    pipeline = ProcessingPipeline(session, capture_only=False)
+    # Update status to processing
+    note.processing_status = ProcessingStatus.PROCESSING.value
+    await session.commit()
 
-    # Extract context from request if provided
-    user_context = request.user_context if request else None
-    output_preferences = request.output_preferences.model_dump() if request and request.output_preferences else None
-    labels = request.labels if request else None
+    # Enqueue job
+    from src.shared.queue import enqueue_job
+    job_id = await enqueue_job("process_note_task", str(note_id))
 
-    result = await pipeline.analyze_note(
-        note_id,
-        user_context=user_context,
-        output_preferences=output_preferences,
-        labels=labels,
+    return NoteUploadResponse(
+        note_id=note_id,
+        job_id=job_id,
+        status=note.processing_status
     )
 
-    if not result.success:
-        raise BadRequestError(result.error or "Analysis failed")
 
+@router.post("/{note_id}/analyze", response_model=NoteUploadResponse)
+async def trigger_note_analysis(
+    note_id: UUID,
+    request: AnalyzeRequest | None = None,
+    session: AsyncSession = Depends(get_async_session),
+) -> NoteUploadResponse:
+    """Trigger AI analysis for a note."""
+    from src.notes.repository import NoteRepository
+    from src.shared.exceptions import NotFoundError
+
+    repo = NoteRepository(session)
     note = await repo.get_by_id(note_id)
-    return NoteResponse.model_validate(note)
+
+    if not note:
+        raise NotFoundError("Note", str(note_id))
+
+    # Update note with context/preferences if provided
+    if request:
+        if request.user_context is not None:
+            note.user_context = request.user_context
+        if request.output_preferences is not None:
+            note.output_preferences = request.output_preferences.model_dump()
+        if request.labels is not None:
+            current_metadata = note.note_metadata or {}
+            current_metadata["labels"] = request.labels
+            note.note_metadata = current_metadata
+        
+        await session.commit()
+
+    # Update status to processing
+    note.processing_status = ProcessingStatus.PROCESSING.value
+    await session.commit()
+
+    # Enqueue job
+    from src.shared.queue import enqueue_job
+    job_id = await enqueue_job("reanalyze_note_task", str(note_id))
+
+    return NoteUploadResponse(
+        note_id=note_id,
+        job_id=job_id,
+        status=note.processing_status
+    )
 
 
 @router.post("/{note_id}/draft-email", response_model=EmailDraftResponse)

@@ -11,6 +11,7 @@ from src.notes.models import (
     SourceType,
 )
 from src.shared.schemas import BaseSchema, PaginatedResponse
+from src.categories.schemas import CategoryRead
 
 
 # ================== Action Items ==================
@@ -95,6 +96,7 @@ class NoteCreate(BaseModel):
     note_date: datetime | None = None
     user_context: str | None = None
     labels: list[str] | None = None
+    category_ids: list[UUID] | None = None
     output_preferences: OutputPreferences | None = None
 
 
@@ -108,6 +110,7 @@ class NoteUpdate(BaseModel):
     tags: list[str] | None = None
     user_context: str | None = None
     labels: list[str] | None = None
+    category_ids: list[UUID] | None = None
     output_preferences: OutputPreferences | None = None
 
 
@@ -136,11 +139,19 @@ class NoteResponse(BaseSchema):
     # Related items
     media: list[NoteMediaResponse] = []
     action_items: list[ActionItemResponse] = []
+    categories: list[CategoryRead] = []
 
     @property
     def labels(self) -> list[str]:
         """Get labels from note_metadata."""
         return self.note_metadata.get("labels", [])
+
+
+class NoteUploadResponse(BaseModel):
+    """Response schema for note uploads including background job info."""
+    note_id: UUID
+    job_id: str | None = None
+    status: str
 
 
 class NoteListItem(BaseSchema):
@@ -191,6 +202,7 @@ class NoteFilters(BaseModel):
     date_to: datetime | None = None
     search: str | None = None
     labels: list[str] | None = None
+    category_ids: list[UUID] | None = None
 
 
 class NoteProcessingStatus(BaseSchema):

@@ -1,0 +1,5 @@
+NAME                        ID              SIZE      MODIFIED    
+nomic-embed-text:latest     0a109f422b47    274 MB    8 days ago     
+llama3.2:latest             a80c4f17acd5    2.0 GB    4 weeks ago    
+llava:latest                8dd30f6b0cb1    4.7 GB    4 weeks ago    
+deepseek-v3.1:671b-cloud    d3749919e45f    -         5 weeks ago    
