@@ -3,6 +3,7 @@
 import { CheckSquare, Clock, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { PrioritySelect } from '@/components/notes/PrioritySelect';
 import { usePendingActionItems, useUpdateActionItem } from '@/hooks/useActionItems';
 import { formatDate, getPriorityColor } from '@/lib/utils';
 import Link from 'next/link';
@@ -60,16 +61,16 @@ export default function ActionItemsPage() {
                     />
                     <div className="flex-1">
                       <p
-                        className={`text-gray-900 ${
-                          item.status === 'completed' ? 'line-through text-gray-500' : ''
-                        }`}
+                        className={`text-gray-900 ${item.status === 'completed' ? 'line-through text-gray-500' : ''
+                          }`}
                       >
                         {item.content}
                       </p>
                       <div className="mt-2 flex items-center gap-3 flex-wrap">
-                        <Badge className={getPriorityColor(item.priority)}>
-                          {item.priority}
-                        </Badge>
+                        <PrioritySelect
+                          actionItemId={item.id}
+                          currentPriority={item.priority}
+                        />
                         {item.assignee && (
                           <span className="text-sm text-gray-500">
                             Assigned to: {item.assignee}

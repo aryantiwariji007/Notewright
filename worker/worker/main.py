@@ -43,6 +43,7 @@ from src.notes.repository import NoteRepository
 # Import models to ensure SQLAlchemy can resolve relationships
 from src.notes.models import Note, ActionItem, NoteMedia
 from src.customers.models import Customer, Company
+from src.categories.models import Category
 
 settings = get_settings()
 

@@ -36,6 +36,7 @@ import {
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { PrioritySelect } from '@/components/notes/PrioritySelect';
 import {
   useNote,
   useDeleteNote,
@@ -1204,9 +1205,10 @@ export default function NoteDetailPage({
                               {item.content}
                             </p>
                             <div className="mt-1 flex items-center gap-2 flex-wrap">
-                              <Badge className={getPriorityColor(item.priority)}>
-                                {item.priority}
-                              </Badge>
+                              <PrioritySelect
+                                actionItemId={item.id}
+                                currentPriority={item.priority as any}
+                              />
                               {item.assignee && (
                                 <span className="text-xs text-gray-500">
                                   Assigned to: {item.assignee}

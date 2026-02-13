@@ -1,25 +1,23 @@
 # NoteWright Startup Guide
 
-This guide will help you get started with NoteWright using a local Ollama setup for AI processing.
+This guide will help you get started with NoteWright using **Gemini 3 Flash** for AI reasoning and **Faster Whisper** for local transcription.
 
 ## 1. Prerequisites
 
 - **Docker Desktop** (for Windows/Mac) or Docker Engine (Linux)
-- **Ollama**: Download and install from [ollama.com](https://ollama.com)
+- **Google AI API Key**: Obtain one from [Google AI Studio](https://aistudio.google.com/)
 
-## 2. Setup Ollama (Local AI)
+## 2. Environment Configuration
 
-NoteWright is configured to use your local Ollama instance. This avoids API costs and keeps your data private.
+NoteWright uses Gemini 3 Flash as the primary engine for document reasoning, image analysis, and note summarization.
 
-1.  **Install Ollama**: Follow the instructions for your OS.
-2.  **Pull the Model**: Open your terminal and run:
+1.  **Create .env file**: Ensure you have a `.env` file in the root directory.
+2.  **Add your Google API Key**:
     ```bash
-    ollama pull llama3
+    AI_PROVIDER=gemini
+    GOOGLE_API_KEY=your_gemini_api_key_here
     ```
-    *Note: You can use other models like `mistral` or `llama3.2`, but you'll need to update `ollama_model` in `backend/src/config.py`.*
-3.  **Verify Ollama is Running**:
-    - By default, Ollama runs on `http://localhost:11434`.
-    - Check by visiting `http://localhost:11434` in your browser. You should see "Ollama is running".
+3.  **Local Transcription**: The system will automatically use **Faster Whisper** for audio transcription. This runs locally within the worker container to ensure fast processing and data privacy.
 
 ## 3. Start the Application
 
@@ -33,12 +31,12 @@ NoteWright is configured to use your local Ollama instance. This avoids API cost
     docker-compose up -d --build
     ```
     This will start:
-    - PostgreSQL
-    - Redis
-    - Qdrant
-    - Backend API (configured to talk to host's Ollama)
-    - Worker (configured to talk to host's Ollama)
-    - Frontend
+    - PostgreSQL (Metadata & Action Items)
+    - Redis (Task Queue)
+    - Qdrant (Vector Database)
+    - Backend API
+    - Worker (Faster Whisper & Gemini Pipeline)
+    - Frontend (React Dashboard)
 
 3.  **Run Migrations**:
     ```bash
@@ -49,18 +47,21 @@ NoteWright is configured to use your local Ollama instance. This avoids API cost
 
 1.  **Frontend**: Open [http://localhost:3000](http://localhost:3000)
 2.  **API Docs**: Open [http://localhost:8000/docs](http://localhost:8000/docs)
-3.  **Test AI**:
-    - Create a new note with some content.
-    - The worker should pick it up, send it to your local Ollama, and generate a summary/tags.
-    - Check the logs: `docker-compose logs -f worker`
+3.  **Test the Pipeline**:
+    - **Audio**: Upload an MP3/WAV. Faster Whisper will transcribe it, and Gemini 3 Flash will summarize/extract tasks.
+    - **Images/OCR**: Upload a picture of a handwritten note. Gemini 3 Flash will perform vision-based reasoning to digitize the text.
+    - **Text**: Enter raw notes. Gemini will structure them into key points and entities.
 
 ## Troubleshooting
 
--   **Ollama Connection Refused**:
-    -   Ensure Ollama is running (`ollama serve`).
-    -   If on Linux, you might need to start Ollama with `OLLAMA_HOST=0.0.0.0` to allow Docker containers to access it.
-    -   On Windows/Mac, `host.docker.internal` (configured in docker-compose) usually handles this automatically.
+-   **Gemini API Errors**:
+    -   Ensure your `GOOGLE_API_KEY` is valid and has sufficient quota.
+    -   Verify your internet connection (needed for Gemini API calls).
 
--   **Slow Processing**:
-    -   Local LLMs can be resource-intensive. Ensure your machine has enough RAM (8GB+ recommended for 7B models).
-    -   If you have a GPU, ensure Ollama is using it.
+-   **Worker Failures**:
+    -   Faster Whisper may take a moment to load the initial model on the first run.
+    -   Check worker logs: `docker-compose logs -f worker`
+
+-   **Database Issues**:
+    -   Ensure PostgreSQL is healthy: `docker-compose ps`
+    -   Verify migrations were applied successfully.

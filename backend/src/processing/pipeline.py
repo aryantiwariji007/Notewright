@@ -149,6 +149,10 @@ class ProcessingPipeline:
                         "name": c.name,
                         "company": c.company,
                         "role": c.role,
+                        "email": c.email,
+                        "phone": c.phone,
+                        "linkedin_url": c.linkedin_url,
+                        "location": c.location,
                     }
                     for c in analysis.customers
                 ],
@@ -210,8 +214,36 @@ class ProcessingPipeline:
                 customer = await service.create_customer(CustomerCreate(
                     name=mention.name.strip(),
                     company_id=company_id,
-                    job_title=mention.role
+                    job_title=mention.role,
+                    email=mention.email,
+                    phone=mention.phone,
+                    linkedin_url=mention.linkedin_url,
+                    location=mention.location
                 ))
+            else:
+                # Update existing customer if missing info
+                needs_update = False
+                if not customer.email and mention.email:
+                    customer.email = mention.email
+                    needs_update = True
+                if not customer.phone and mention.phone:
+                    customer.phone = mention.phone
+                    needs_update = True
+                if not customer.job_title and mention.role:
+                    customer.job_title = mention.role
+                    needs_update = True
+                if not customer.company_id and company_id:
+                    customer.company_id = company_id
+                    needs_update = True
+                if not getattr(customer, 'linkedin_url', None) and mention.linkedin_url:
+                    customer.linkedin_url = mention.linkedin_url
+                    needs_update = True
+                if not getattr(customer, 'location', None) and mention.location:
+                    customer.location = mention.location
+                    needs_update = True
+                
+                if needs_update:
+                    self.session.add(customer)
             
             # 3. Link to note if not already linked
             if customer not in note.customers:
