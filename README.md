@@ -2,7 +2,7 @@
 
 NoteWright is a sophisticated microservice-based application designed to transform ephemeral information—handwritten notes, voice recordings, and raw text—into highly structured, searchable, and actionable digital knowledge. 
 
-It leverages modern AI technologies for OCR (Vision), Speech-to-Text (Whisper), and Semantic Analysis (LLMs) to help users bridge the gap between physical capturing and digital productivity.
+It leverages modern AI technologies for OCR (Vision), Speech-to-Text (Faster Whisper), and Semantic Analysis (Gemini 3 Flash) to help users bridge the gap between physical capturing and digital productivity.
 
 ---
 
@@ -13,10 +13,10 @@ NoteWright is built as a distributed system using a task-queue architecture to h
 ### Core Components:
 - **API Backend (FastAPI)**: The orchestration layer that handles user requests, file uploads, and manages the Relational Database.
 - **Worker Pipeline (ARQ/Python)**: A dedicated processing engine that runs heavy computational tasks:
-  - **Vision/OCR**: Handwriting recognition and document layout analysis.
-  - **Transcription**: High-fidelity audio-to-text conversion via OpenAI's Whisper.
-  - **AI Analysis**: Intelligence extraction (summaries, action items, entities) using Claude, Gemini, or Ollama.
-  - **Vector Embedding**: Semantic indexing using `sentence-transformers`.
+  - **Vision & Scanned Documents**: Document reasoning and handwriting recognition using **Gemini 3 Flash**.
+  - **Transcription**: High-fidelity, local audio-to-text conversion via **Faster Whisper**.
+  - **AI Analysis**: Intelligence extraction (summaries, action items, entities) using **Gemini 3 Flash**.
+  - **Vector Embedding**: Semantic indexing using `sentence-transformers` (BGE-Base).
 - **Frontend (Next.js 15)**: A modern, responsive dashboard for managing notes, exploring search results, and tracking action items.
 
 ### Data Stack:
@@ -29,12 +29,12 @@ NoteWright is built as a distributed system using a task-queue architecture to h
 
 ## ⚡ Key Features
 
-- **Multi-Modal Ingestion**: Upload images of paper notes or voice recordings.
-- **AI-Powered Extraction**: Automatically extracts action items, key points, and entities (people/companies).
+- **Multi-Modal Ingestion**: Upload images of handwritten paper notes or voice recordings.
+- **Advanced Document Reasoning**: Leverages Gemini 3 Flash's long context and vision capabilities for complex document analysis.
+- **Privacy-First Transcription**: Faster Whisper runs locally on your worker node for secure audio processing.
 - **Semantic Search**: Search by meaning, not just keywords, using vector embeddings.
 - **Action Item Tracking**: Centralized dashboard for tasks extracted from meetings or notes.
 - **Email Draft Generation**: Automatically generate follow-up emails based on note content.
-- **Flexible AI Integration**: Support for Cloud (Claude/Gemini) and Local (Ollama) LLMs.
 
 ---
 
@@ -42,8 +42,7 @@ NoteWright is built as a distributed system using a task-queue architecture to h
 
 ### Prerequisites
 - **Docker & Docker Compose**
-- **Python 3.10+** (for local development)
-- **Node.js 18+** (for local frontend development)
+- **Google AI API Key** (for Gemini 3 Flash)
 
 ### Environment Setup
 1. Create a `.env` file in the root directory:
@@ -51,11 +50,9 @@ NoteWright is built as a distributed system using a task-queue architecture to h
    # Database
    DATABASE_URL=postgresql+asyncpg://notewright:notewright_dev@db:5432/notewright
    
-   # AI Providers (Choose at least one)
-   AI_PROVIDER=ollama   # options: ollama, anthropic, gemini
-   ANTHROPIC_API_KEY=your_key_here
-   GOOGLE_API_KEY=your_key_here
-   OLLAMA_BASE_URL=http://host.docker.internal:11434
+   # AI Provider
+   AI_PROVIDER=gemini
+   GOOGLE_API_KEY=your_gemini_api_key_here
    
    # Search & Storage
    QDRANT_URL=http://qdrant:6333
@@ -75,39 +72,13 @@ docker-compose -f docker/docker-compose.yml up --build
 ```
 *Access the dashboard at `http://localhost:3000` and API docs at `http://localhost:8000/docs`.*
 
-### Manual Installation (Development)
-If you want to run services individually for debugging:
-
-**Backend:**
-```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate  # or .venv\Scripts\activate on Windows
-pip install -r requirements.txt
-python -m uvicorn src.main:app --reload
-```
-
-**Worker:**
-```bash
-cd worker
-pip install -r requirements.txt
-arq worker.main.WorkerSettings
-```
-
-**Frontend:**
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
 ---
 
 ## 🧪 Development Workflow
 
 - **Database Migrations**: We use Alembic. Run `alembic upgrade head` in the backend directory.
 - **Service Logs**: Use `docker-compose logs -f backend` or `worker` to monitor processing.
-- **Model Loading**: The worker will download required ML models (Whisper/BGE) on the first run. Ensure you have sufficient disk space (~2GB).
+- **Model Loading**: The worker will download required local ML models (Faster Whisper & BGE Embeddings) on the first run. Ensure you have sufficient disk space (~2.5GB).
 
 ---
 
