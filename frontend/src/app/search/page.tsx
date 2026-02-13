@@ -19,8 +19,8 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { SearchBar } from '@/components/search/SearchBar';
 import { SearchFilters } from '@/components/search/SearchFilters';
-import { useCombinedSearch } from '@/hooks/useSearch';
-import { SearchFilters as SearchFiltersType } from '@/lib/api';
+import { useCombinedSearch, useSemanticSearch, useFulltextSearch } from '@/hooks/useSearch';
+import { SearchFilters as SearchFiltersType, SearchResultItem } from '@/lib/api';
 import { formatDateTime, getNoteTypeLabel } from '@/lib/utils';
 
 function SourceIcon({ sourceType }: { sourceType: string | null }) {
@@ -43,7 +43,14 @@ function SearchResultsContent() {
   const [filters, setFilters] = useState<SearchFiltersType>({});
   const [searchType, setSearchType] = useState<'combined' | 'semantic' | 'fulltext'>('combined');
 
-  const { data, isLoading, error } = useCombinedSearch(query, 50, filters);
+  const combinedSearch = useCombinedSearch(query, 50, filters);
+  const semanticSearch = useSemanticSearch(query, 50, filters);
+  const fulltextSearch = useFulltextSearch(query, 50, filters);
+
+  const { data, isLoading, error } =
+    searchType === 'semantic' ? semanticSearch :
+      searchType === 'fulltext' ? fulltextSearch :
+        combinedSearch;
 
   // Update URL when query changes
   useEffect(() => {
@@ -209,8 +216,8 @@ function SearchResultsContent() {
           {/* Results List */}
           {data && data.results.length > 0 && (
             <div className="space-y-4">
-              {data.results.map((result) => (
-                <Link key={result.id} href={`/notes/${result.id}`}>
+              {data.results.map((result: SearchResultItem) => (
+                <Link key={result.id} href={`/notes/${result.id}?highlight=${encodeURIComponent(query)}`}>
                   <Card className="hover:shadow-md transition-shadow cursor-pointer">
                     <CardContent className="p-4">
                       <div className="flex items-start gap-4">
@@ -239,8 +246,8 @@ function SearchResultsContent() {
                                   result.match_type === 'semantic'
                                     ? 'primary'
                                     : result.match_type === 'fulltext'
-                                    ? 'default'
-                                    : 'success'
+                                      ? 'default'
+                                      : 'success'
                                 }
                                 className="text-xs"
                               >

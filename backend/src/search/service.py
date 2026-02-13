@@ -128,21 +128,17 @@ class SearchService:
             SearchResponse with results.
         """
         # Build base query with full-text search
-        # Using PostgreSQL's to_tsvector and to_tsquery for full-text search
+        # Using PostgreSQL's to_tsvector and websearch_to_tsquery for better user experience
+        ts_query = func.websearch_to_tsquery("english", query)
+        ts_vector = func.to_tsvector("english", func.coalesce(Note.title, "") + " " + func.coalesce(Note.processed_content, ""))
+        
         search_query = select(
             Note,
-            func.ts_rank(
-                func.to_tsvector("english", func.coalesce(Note.title, "") + " " + func.coalesce(Note.processed_content, "")),
-                func.plainto_tsquery("english", query),
-            ).label("rank"),
+            func.ts_rank(ts_vector, ts_query).label("rank"),
         ).where(
             or_(
-                func.to_tsvector("english", func.coalesce(Note.title, "")).op("@@")(
-                    func.plainto_tsquery("english", query)
-                ),
-                func.to_tsvector("english", func.coalesce(Note.processed_content, "")).op("@@")(
-                    func.plainto_tsquery("english", query)
-                ),
+                func.to_tsvector("english", func.coalesce(Note.title, "")).op("@@")(ts_query),
+                func.to_tsvector("english", func.coalesce(Note.processed_content, "")).op("@@")(ts_query),
                 Note.title.ilike(f"%{query}%"),
                 Note.processed_content.ilike(f"%{query}%"),
             )
@@ -169,8 +165,19 @@ class SearchService:
             content = note.processed_content or note.raw_content or ""
             snippet = content[:200] + "..." if len(content) > 200 else content
 
-            # Normalize rank to 0-1 scale (approximate)
-            normalized_score = min(1.0, max(0.0, float(rank) if rank else 0.0))
+            # Normalize rank to 0-1 scale
+            # ts_rank is not bounded, but for typical notes it's small.
+            # If it's 0 (matched via ILike only), give a baseline of 0.4
+            score = float(rank) if rank else 0.0
+            if score == 0:
+                score = 0.4
+            else:
+                # Boost the score so it looks like a "percentage"
+                # A good match might have rank 0.1, we want it to show maybe 80%
+                # Use a simple curve: score = rank / (rank + 0.05)
+                score = score / (score + 0.05)
+            
+            normalized_score = min(0.99, max(0.1, score))
 
             items.append(
                 SearchResultItem(
