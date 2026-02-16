@@ -28,16 +28,37 @@ class CustomerService:
         return result.scalars().first()
 
     async def create_customer(self, data: CustomerCreate) -> Customer:
-        customer = Customer(**data.model_dump())
+        data_dict = data.model_dump()
+        company_name = data_dict.pop("company_name", None)
+        
+        if company_name and not data_dict.get("company_id"):
+            company = await self.get_or_create_company(company_name)
+            data_dict["company_id"] = company.id
+            
+        customer = Customer(**data_dict)
         self.session.add(customer)
         await self.session.commit()
         await self.session.refresh(customer)
         return customer
 
     async def list_customers(self, limit: int = 100) -> List[Customer]:
-        query = select(Customer).order_by(Customer.name).limit(limit)
+        query = select(Customer).order_by(Customer.created_at.desc()).limit(limit)
         result = await self.session.execute(query)
         return list(result.scalars().all())
+
+    async def get_customer_notes(self, customer_id: UUID) -> List:
+        """Get all notes linked to a specific customer."""
+        from src.notes.models import Note
+        from src.shared.associations import customer_notes
+        
+        query = select(Note).join(customer_notes).where(customer_notes.c.customer_id == customer_id).order_by(Note.created_at.desc())
+        result = await self.session.execute(query)
+        return list(result.scalars().all())
+
+    async def get_company(self, id: UUID) -> Optional[Company]:
+        query = select(Company).where(Company.id == id)
+        result = await self.session.execute(query)
+        return result.scalars().first()
 
     async def get_or_create_company(self, name: str) -> Company:
         query = select(Company).where(Company.name == name)
@@ -54,5 +75,21 @@ class CustomerService:
 
     async def list_companies(self, limit: int = 100) -> List[Company]:
         query = select(Company).order_by(Company.name).limit(limit)
+        result = await self.session.execute(query)
+        return list(result.scalars().all())
+
+    async def get_company_notes(self, company_id: UUID) -> List:
+        """Get all notes linked to any customer of a specific company."""
+        from src.notes.models import Note
+        from src.shared.associations import customer_notes
+        
+        query = (
+            select(Note)
+            .join(customer_notes)
+            .join(Customer, customer_notes.c.customer_id == Customer.id)
+            .where(Customer.company_id == company_id)
+            .order_by(Note.created_at.desc())
+            .distinct()
+        )
         result = await self.session.execute(query)
         return list(result.scalars().all())

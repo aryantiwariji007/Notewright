@@ -55,18 +55,18 @@ export default function NewNotePage() {
     }
   };
 
-  const handleImageUpload = async (file: File) => {
+  const handleImageUpload = async (file: File, imageTitle?: string, cropData?: any) => {
     try {
-      const note = await uploadImage({ file, title: title || undefined });
+      const note = await uploadImage({ file, title: imageTitle || title || undefined, cropData });
       router.push(`/notes/${note.id}`);
     } catch (error) {
       console.error('Failed to upload image:', error);
     }
   };
 
-  const handleVoiceUpload = async (file: File) => {
+  const handleVoiceUpload = async (file: File, voiceTitle?: string) => {
     try {
-      const note = await uploadImage({ file, title: title || undefined });
+      const note = await uploadImage({ file, title: voiceTitle || title || undefined });
       router.push(`/notes/${note.id}`);
     } catch (error) {
       console.error('Failed to upload voice note:', error);
@@ -123,6 +123,7 @@ export default function NewNotePage() {
           <Card>
             <CardHeader>
               <input
+                key="text-title-input"
                 type="text"
                 placeholder="Note title (optional)"
                 value={title}
@@ -132,6 +133,7 @@ export default function NewNotePage() {
             </CardHeader>
             <CardContent>
               <textarea
+                key="text-content-input"
                 placeholder="Start typing your note..."
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
@@ -178,7 +180,8 @@ export default function NewNotePage() {
       {mode === 'voice' && (
         <div>
           <p className="mb-4 text-gray-600">
-            Record a voice note. It will be automatically transcribed to text.
+            Record a voice note or upload an existing audio file. It will be
+            automatically transcribed to text.
           </p>
           <VoiceRecorder
             onUpload={handleVoiceUpload}

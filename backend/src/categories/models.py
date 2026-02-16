@@ -23,6 +23,8 @@ class Category(Base, UUIDMixin, TimestampMixin):
     description: Mapped[Optional[str]] = mapped_column(Text)
     color: Mapped[Optional[str]] = mapped_column(String(50)) # Hex or tailwind color
     icon: Mapped[Optional[str]] = mapped_column(String(50)) # Lucide icon name
+    position: Mapped[int] = mapped_column(default=0)
+    is_archived: Mapped[bool] = mapped_column(default=False)
 
     # Hierarchical structure
     parent_id: Mapped[Optional[UUID]] = mapped_column(

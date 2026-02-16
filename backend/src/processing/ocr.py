@@ -23,25 +23,36 @@ class OCRService:
         self.language = language
         self.engine = engine or getattr(settings, "ocr_engine", "paddle")
         self.ocr = None
-        
+        self._initialized = False
+
+    def _load_model(self):
+        """Lazy loader for OCR models."""
+        if self._initialized:
+            return
+
         if self.engine == "paddle":
             try:
                 from paddleocr import PaddleOCR
+                print(f"[OCR] Loading PaddleOCR model (lang={self.language})...")
                 # use_angle_cls=True enables orientation classification
-                self.ocr = PaddleOCR(use_angle_cls=True, lang=language)
+                self.ocr = PaddleOCR(use_angle_cls=True, lang=self.language, show_log=False)
+                self._initialized = True
             except Exception as e:
                 print(f"Warning: Failed to initialize PaddleOCR: {e}")
                 print("Falling back to EasyOCR if available...")
                 self.engine = "easyocr"
 
-        if self.engine == "easyocr" or self.ocr is None:
+        if self.engine == "easyocr" and not self._initialized:
             try:
                 import easyocr
-                self.ocr = easyocr.Reader([language])
+                print(f"[OCR] Loading EasyOCR model (lang={self.language})...")
+                self.ocr = easyocr.Reader([self.language])
                 self.engine = "easyocr"
+                self._initialized = True
             except Exception as e:
                 print(f"Error: Failed to initialize EasyOCR: {e}")
                 self.ocr = None
+                self._initialized = True
 
     def preprocess_image(self, image: Image.Image) -> Image.Image:
         """
@@ -83,8 +94,15 @@ class OCRService:
         """
         Extract text from an image file using the configured engine.
         """
+        self._load_model()
         if self.ocr is None:
             return ""
+
+        # Check for PDF
+        path = Path(image_path)
+        if path.suffix.lower() == '.pdf':
+             # Return placeholder if we reached here (Vision API failed or disabled)
+             return "[System] PDF content could not be extracted via standard OCR. Please configure Vision API for PDF support."
             
         # Load and preprocess
         image = Image.open(image_path)
@@ -114,6 +132,7 @@ class OCRService:
         """
         Extract text from a PIL Image object.
         """
+        self._load_model()
         if self.ocr is None:
             return ""
 
@@ -157,13 +176,30 @@ class OCRService:
 
     def get_image_info(self, image_path: str | Path) -> dict:
         """Get information about an image."""
-        image = Image.open(image_path)
-        return {
-            "width": image.width,
-            "height": image.height,
-            "format": image.format,
-            "mode": image.mode,
-        }
+        path = Path(image_path)
+        if path.suffix.lower() == '.pdf':
+            return {
+                "width": 0,
+                "height": 0,
+                "format": "PDF",
+                "mode": "RGB",
+            }
+
+        try:
+            image = Image.open(image_path)
+            return {
+                "width": image.width,
+                "height": image.height,
+                "format": image.format,
+                "mode": image.mode,
+            }
+        except Exception:
+            return {
+                "width": 0,
+                "height": 0,
+                "format": "UNKNOWN",
+                "mode": "RGB",
+            }
 
 
 # Singleton instance

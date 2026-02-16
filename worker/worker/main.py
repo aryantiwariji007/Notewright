@@ -43,6 +43,7 @@ from src.notes.repository import NoteRepository
 # Import models to ensure SQLAlchemy can resolve relationships
 from src.notes.models import Note, ActionItem, NoteMedia
 from src.customers.models import Customer, Company
+from src.categories.models import Category
 
 settings = get_settings()
 
@@ -86,7 +87,9 @@ async def process_note_task(ctx: dict, note_id: str) -> dict:
                 }
 
     except Exception as e:
-        print(f"[Worker] Error processing note {note_id}: {e}")
+        import traceback
+        error_msg = f"[Worker] Error processing note {note_id}: {str(e)}\n{traceback.format_exc()}"
+        print(error_msg)
         return {"status": "failed", "note_id": note_id, "error": str(e)}
 
 
@@ -219,28 +222,9 @@ async def startup(ctx: dict) -> None:
     ctx["session_maker"] = session_maker
     print("[Worker] Database connection initialized")
 
-    # Pre-load ML models to avoid cold start delays
-    print("[Worker] Pre-loading ML models...")
-
-    try:
-        # Pre-load sentence-transformers model
-        embeddings_service = get_embeddings_service()
-        _ = embeddings_service.model  # Trigger lazy load
-        ctx["embeddings_service"] = embeddings_service
-        print("[Worker] Sentence-transformers model loaded")
-    except Exception as e:
-        print(f"[Worker] Warning: Failed to load embeddings model: {e}")
-        ctx["embeddings_service"] = None
-
-    try:
-        # Pre-load Whisper model
-        transcription_service = get_transcription_service()
-        transcription_service._load_model()  # Trigger lazy load
-        ctx["transcription_service"] = transcription_service
-        print(f"[Worker] Whisper model ({settings.whisper_model}) loaded")
-    except Exception as e:
-        print(f"[Worker] Warning: Failed to load Whisper model: {e}")
-        ctx["transcription_service"] = None
+    print("[Worker] Models will be lazy-loaded on demand")
+    ctx["embeddings_service"] = None
+    ctx["transcription_service"] = None
 
     try:
         # Initialize Qdrant service

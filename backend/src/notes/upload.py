@@ -18,11 +18,13 @@ from src.shared.exceptions import BadRequestError
 # Allowed MIME types
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 ALLOWED_AUDIO_TYPES = {"audio/mpeg", "audio/wav", "audio/webm", "audio/ogg", "audio/mp4", "audio/x-m4a"}
-ALLOWED_TYPES = ALLOWED_IMAGE_TYPES | ALLOWED_AUDIO_TYPES
+ALLOWED_PDF_TYPES = {"application/pdf"}
+ALLOWED_TYPES = ALLOWED_IMAGE_TYPES | ALLOWED_AUDIO_TYPES | ALLOWED_PDF_TYPES
 
 # Max file sizes (in bytes)
 MAX_IMAGE_SIZE = 20 * 1024 * 1024  # 20 MB
 MAX_AUDIO_SIZE = 100 * 1024 * 1024  # 100 MB
+MAX_PDF_SIZE = 50 * 1024 * 1024  # 50 MB
 
 
 class UploadService:
@@ -56,6 +58,9 @@ class UploadService:
         if content_type in ALLOWED_IMAGE_TYPES:
             source_type = "image"
             max_size = MAX_IMAGE_SIZE
+        elif content_type in ALLOWED_PDF_TYPES:
+            source_type = "image"  # Treat PDF as visual document
+            max_size = MAX_PDF_SIZE
         else:
             source_type = "voice"
             max_size = MAX_AUDIO_SIZE

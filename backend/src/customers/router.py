@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.database import get_async_session
 from src.customers.schemas import CustomerResponse, CustomerCreate, CompanyResponse, CompanyCreate
 from src.customers.service import CustomerService
+from src.notes.schemas import NoteListItem
 
 router = APIRouter(prefix="/customers", tags=["customers"])
 companies_router = APIRouter(prefix="/companies", tags=["companies"])
@@ -49,9 +50,36 @@ async def get_customer(
         raise NotFoundError("Customer", str(customer_id))
     return customer
 
+@router.get("/{customer_id}/notes", response_model=List[NoteListItem])
+async def get_customer_notes(
+    customer_id: UUID,
+    service: CustomerService = Depends(get_customer_service),
+) -> List[NoteListItem]:
+    """Get history of notes for a customer."""
+    return await service.get_customer_notes(customer_id)
+
 @companies_router.get("", response_model=List[CompanyResponse])
 async def list_companies(
     limit: int = Query(50, ge=1, le=100),
     service: CustomerService = Depends(get_customer_service),
 ) -> List[CompanyResponse]:
     return await service.list_companies(limit=limit)
+
+@companies_router.get("/{company_id}", response_model=CompanyResponse)
+async def get_company(
+    company_id: UUID,
+    service: CustomerService = Depends(get_customer_service),
+) -> CompanyResponse:
+    company = await service.get_company(company_id)
+    if not company:
+        from src.shared.exceptions import NotFoundError
+        raise NotFoundError("Company", str(company_id))
+    return company
+
+@companies_router.get("/{company_id}/notes", response_model=List[NoteListItem])
+async def get_company_notes(
+    company_id: UUID,
+    service: CustomerService = Depends(get_customer_service),
+) -> List[NoteListItem]:
+    """Get history of notes for a company."""
+    return await service.get_company_notes(company_id)

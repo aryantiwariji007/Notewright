@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
 
     # AI Services
-    ai_provider: str = "ollama"  # "ollama", "anthropic", or "gemini"
+    ai_provider: str = "gemini"  # "gemini" is now the primary provider
     anthropic_api_key: str = ""
     google_api_key: str = ""
     ollama_base_url: str = "http://host.docker.internal:11434"
@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     ocr_engine: str = "paddle"  # "paddle" or "easyocr"
 
     # Vision extraction settings
-    vision_model: str = "claude-sonnet-4-20250514"  # Best balance of speed/accuracy
+    vision_model: str = "gemini-3-flash-preview"  # Updated to Gemini
     vision_max_tokens: int = 4000  # Enough for long documents
     use_vision_extraction: bool = True  # Feature flag to switch between vision and OCR
 

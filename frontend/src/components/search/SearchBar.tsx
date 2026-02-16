@@ -80,7 +80,7 @@ export function SearchBar({
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (selectedIndex >= 0 && results[selectedIndex]) {
-        router.push(`/notes/${results[selectedIndex].id}`);
+        router.push(`/notes/${results[selectedIndex].id}?highlight=${encodeURIComponent(query)}`);
         setIsOpen(false);
       } else {
         handleSearch();
@@ -144,13 +144,12 @@ export function SearchBar({
                   <li key={result.id}>
                     <button
                       onClick={() => {
-                        router.push(`/notes/${result.id}`);
+                        router.push(`/notes/${result.id}?highlight=${encodeURIComponent(query)}`);
                         setIsOpen(false);
                       }}
                       onMouseEnter={() => setSelectedIndex(index)}
-                      className={`w-full px-4 py-3 text-left hover:bg-gray-50 flex items-start gap-3 ${
-                        selectedIndex === index ? 'bg-gray-50' : ''
-                      }`}
+                      className={`w-full px-4 py-3 text-left hover:bg-gray-50 flex items-start gap-3 ${selectedIndex === index ? 'bg-gray-50' : ''
+                        }`}
                     >
                       <SourceIcon sourceType={result.source_type} />
                       <div className="flex-1 min-w-0">

@@ -42,9 +42,14 @@ class ChatService:
         
         # 1. Get relevant context
         embedding = self._embeddings.embed_query(query)
+        
+        # Filter by category if provided
+        category_ids = [str(request.category_id)] if request.category_id else None
+        
         search_results = self._qdrant.search(
             query_embedding=embedding,
             limit=request.limit,
+            category_ids=category_ids,
             score_threshold=0.3
         )
 

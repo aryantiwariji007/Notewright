@@ -1,13 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { FileText, CheckSquare, Plus, TrendingUp } from 'lucide-react';
+import { FileText, CheckSquare, Plus, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { useNotes } from '@/hooks/useNotes';
 import { usePendingActionItems } from '@/hooks/useActionItems';
-import { formatDate, getStatusColor, truncate } from '@/lib/utils';
+import { formatDate, getStatusColor, getPriorityColor, truncate } from '@/lib/utils';
 
 export default function DashboardPage() {
   const { data: notesData, isLoading: notesLoading } = useNotes(1, 5);
@@ -53,25 +53,14 @@ export default function DashboardPage() {
             <div className="ml-4">
               <p className="text-sm font-medium text-gray-600">Pending Actions</p>
               <p className="text-2xl font-bold text-gray-900">
-                {actionsLoading ? '-' : actionItems?.length || 0}
+                {actionsLoading ? '-' : actionItems?.total || 0}
               </p>
             </div>
           </CardContent>
         </Card>
 
-        <Card>
-          <CardContent className="flex items-center py-6">
-            <div className="p-3 bg-green-100 rounded-lg">
-              <TrendingUp className="w-6 h-6 text-green-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-600">This Week</p>
-              <p className="text-2xl font-bold text-gray-900">
-                {notesLoading ? '-' : notesData?.items.length || 0}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
+        {/* Urgent Actions Visualization */}
+        <UrgentItemsCard />
       </div>
 
       {/* Recent Notes & Actions */}
@@ -111,7 +100,7 @@ export default function DashboardPage() {
                         <Badge
                           variant={
                             note.processing_status === 'completed' ? 'success' :
-                            note.processing_status === 'failed' ? 'error' : 'warning'
+                              note.processing_status === 'failed' ? 'error' : 'warning'
                           }
                         >
                           {note.processing_status}
@@ -146,13 +135,13 @@ export default function DashboardPage() {
           <CardContent className="p-0">
             {actionsLoading ? (
               <div className="p-6 text-center text-gray-500">Loading...</div>
-            ) : actionItems?.length === 0 ? (
+            ) : actionItems?.total === 0 ? (
               <div className="p-6 text-center text-gray-500">
                 No pending action items
               </div>
             ) : (
               <ul className="divide-y divide-gray-200">
-                {actionItems?.map((item) => (
+                {actionItems?.items.map((item) => (
                   <li key={item.id} className="px-6 py-4">
                     <div className="flex items-start">
                       <input
@@ -162,12 +151,7 @@ export default function DashboardPage() {
                       <div className="ml-3 flex-1">
                         <p className="text-sm text-gray-900">{item.content}</p>
                         <div className="mt-1 flex items-center gap-2">
-                          <Badge
-                            variant={
-                              item.priority === 'urgent' ? 'error' :
-                              item.priority === 'high' ? 'warning' : 'default'
-                            }
-                          >
+                          <Badge className={getPriorityColor(item.priority)}>
                             {item.priority}
                           </Badge>
                           {item.due_date && (
@@ -186,5 +170,44 @@ export default function DashboardPage() {
         </Card>
       </div>
     </div>
+  );
+}
+
+function UrgentItemsCard() {
+  const { data, isLoading } = usePendingActionItems(1, 'urgent');
+
+  if (isLoading) {
+    return (
+      <Card>
+        <CardContent className="h-full flex items-center justify-center min-h-[140px]">
+          <div className="flex flex-col items-center gap-2 text-gray-400">
+            <AlertCircle className="w-5 h-5 animate-pulse" />
+            <span className="text-xs font-medium">Checking items...</span>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const count = data?.total || 0;
+
+  return (
+    <Card className="overflow-hidden relative border-red-200 bg-red-50">
+      {/* Background accent */}
+      <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-br from-red-100 to-transparent rounded-bl-full opacity-50" />
+
+      <CardContent className="flex items-center py-6 relative">
+        <div className="p-3 bg-red-200 rounded-lg text-red-700">
+          <AlertCircle className="w-6 h-6" />
+        </div>
+        <div className="ml-4">
+          <p className="text-sm font-medium text-red-800">Urgent Actions</p>
+          <div className="flex items-baseline gap-2">
+            <h3 className="text-2xl font-bold text-red-900">{count}</h3>
+            {count > 0 && <span className="text-xs font-medium text-red-600">Requires attention</span>}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

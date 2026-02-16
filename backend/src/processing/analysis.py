@@ -103,6 +103,10 @@ class CustomerMention:
     name: str
     company: str | None = None
     role: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    linkedin_url: str | None = None
+    location: str | None = None
     confidence: float = 1.0
 
 
@@ -148,9 +152,13 @@ Respond with a JSON object in this exact format:
     ],
     "customers": [
         {{
-            "name": "Person or company name",
+            "name": "Person name",
             "company": "Company name or null",
-            "role": "Their role or null"
+            "role": "Their role/job title or null",
+            "email": "Email address or null",
+            "phone": "Phone number or null",
+            "linkedin_url": "LinkedIn profile URL or null",
+            "location": "City/Country or null"
         }}
     ],
     "companies": ["Company A", "Company B"],
@@ -434,6 +442,10 @@ class AIAnalysisService:
                         name=cust.get("name", ""),
                         company=cust.get("company"),
                         role=cust.get("role"),
+                        email=cust.get("email"),
+                        phone=cust.get("phone"),
+                        linkedin_url=cust.get("linkedin_url"),
+                        location=cust.get("location"),
                     ))
                 elif isinstance(cust, str):
                     customers.append(CustomerMention(name=cust))

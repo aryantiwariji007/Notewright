@@ -8,6 +8,7 @@ class CompanyBase(BaseModel):
     industry: str | None = None
     website: str | None = None
     description: str | None = None
+    location: str | None = None
 
 class CompanyCreate(CompanyBase):
     pass
@@ -23,6 +24,9 @@ class CustomerBase(BaseModel):
     phone: str | None = None
     job_title: str | None = None
     company_id: UUID | None = None
+    company_name: str | None = None
+    linkedin_url: str | None = None
+    location: str | None = None
 
 class CustomerCreate(CustomerBase):
     pass

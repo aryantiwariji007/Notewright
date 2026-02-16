@@ -16,7 +16,8 @@ interface UploadZoneProps {
 
 const ACCEPT_IMAGES = 'image/jpeg,image/png,image/webp,image/gif';
 const ACCEPT_AUDIO = 'audio/mpeg,audio/wav,audio/webm,audio/ogg,audio/mp4';
-const ACCEPT_ALL = `${ACCEPT_IMAGES},${ACCEPT_AUDIO}`;
+const ACCEPT_PDF = 'application/pdf';
+const ACCEPT_ALL = `${ACCEPT_IMAGES},${ACCEPT_AUDIO},${ACCEPT_PDF}`;
 
 export function UploadZone({
   onFilesSelected,
@@ -48,6 +49,12 @@ export function UploadZone({
 
       for (const file of files) {
         if (!acceptedTypes.includes(file.type)) {
+          // Allow all PDF types if generic pdf is accepted
+          if (file.type === 'application/pdf' && acceptedTypes.includes('application/pdf')) {
+            validFiles.push(file);
+            continue;
+          }
+
           setError(`File type ${file.type} not supported`);
           continue;
         }
@@ -139,7 +146,7 @@ export function UploadZone({
           <p className="text-xs text-gray-500">
             {accept === ACCEPT_IMAGES && 'PNG, JPG, WebP, GIF (max 20MB)'}
             {accept === ACCEPT_AUDIO && 'MP3, WAV, WebM, OGG (max 100MB)'}
-            {accept === ACCEPT_ALL && 'Images or audio files'}
+            {accept.includes(ACCEPT_PDF) && accept.includes(ACCEPT_IMAGES) && 'Images, PDFs or audio files'}
           </p>
           {multiple && (
             <p className="text-xs text-gray-500 mt-1">

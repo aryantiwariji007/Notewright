@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { X, Upload, FileImage, FileAudio, Trash2 } from 'lucide-react';
+import { X, Upload, FileImage, FileAudio, FileText, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { UploadZone, ACCEPT_ALL } from './UploadZone';
@@ -52,6 +52,9 @@ export function BatchUploader({
   const getFileIcon = (file: File) => {
     if (file.type.startsWith('image/')) {
       return <FileImage className="w-5 h-5 text-blue-500" />;
+    }
+    if (file.type === 'application/pdf') {
+      return <FileText className="w-5 h-5 text-red-500" />;
     }
     return <FileAudio className="w-5 h-5 text-purple-500" />;
   };

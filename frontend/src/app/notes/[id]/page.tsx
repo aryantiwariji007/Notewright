@@ -2,7 +2,7 @@
 
 import { use, useState, useEffect, KeyboardEvent } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
   Calendar,
@@ -36,6 +36,7 @@ import {
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { PrioritySelect } from '@/components/notes/PrioritySelect';
 import {
   useNote,
   useDeleteNote,
@@ -80,6 +81,39 @@ function SourceIcon({ sourceType }: { sourceType: string }) {
   }
 }
 
+function HighlightedText({ text, highlight }: { text: string; highlight: string | null }) {
+  if (!highlight || !text) return <>{text}</>;
+
+  // Split highlight into words to catch individual matched words
+  // Filter out very short words to avoid highlighting everything
+  const words = highlight.split(/\s+/).filter(word => word.length > 2);
+  if (words.length === 0) {
+    // If all words are short, try highlighting the full string if it's not empty
+    if (highlight.trim()) {
+      words.push(highlight.trim());
+    } else {
+      return <>{text}</>;
+    }
+  }
+
+  const regex = new RegExp(`(${words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+  const parts = text.split(regex);
+
+  return (
+    <>
+      {parts.map((part, i) =>
+        words.some(word => part.toLowerCase() === word.toLowerCase()) ? (
+          <mark key={i} className="bg-yellow-200 text-gray-900 px-0.5 rounded font-medium">
+            {part}
+          </mark>
+        ) : (
+          part
+        )
+      )}
+    </>
+  );
+}
+
 export default function NoteDetailPage({
   params,
 }: {
@@ -87,6 +121,9 @@ export default function NoteDetailPage({
 }) {
   const { id } = use(params);
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const highlight = searchParams.get('highlight');
+
   const { data: note, isLoading, error } = useNote(id);
   const deleteNote = useDeleteNote();
   const analyzeNote = useAnalyzeNote();
@@ -866,7 +903,9 @@ export default function NoteDetailPage({
                 </div>
               </CardHeader>
               <CardContent>
-                <p className="text-gray-700">{note.summary}</p>
+                <p className="text-gray-700">
+                  <HighlightedText text={note.summary} highlight={highlight} />
+                </p>
               </CardContent>
             </Card>
           )}
@@ -1124,7 +1163,7 @@ export default function NoteDetailPage({
               ) : (
                 <div className="prose prose-sm max-w-none">
                   <p className="whitespace-pre-wrap text-gray-700">
-                    {note.processed_content || note.raw_content || 'No content'}
+                    <HighlightedText text={note.processed_content || note.raw_content || 'No content'} highlight={highlight} />
                   </p>
                 </div>
               )}
@@ -1166,9 +1205,10 @@ export default function NoteDetailPage({
                               {item.content}
                             </p>
                             <div className="mt-1 flex items-center gap-2 flex-wrap">
-                              <Badge className={getPriorityColor(item.priority)}>
-                                {item.priority}
-                              </Badge>
+                              <PrioritySelect
+                                actionItemId={item.id}
+                                currentPriority={item.priority as any}
+                              />
                               {item.assignee && (
                                 <span className="text-xs text-gray-500">
                                   Assigned to: {item.assignee}

@@ -7,7 +7,7 @@ import { Card, CardContent } from '@/components/ui/Card';
 import { cn } from '@/lib/utils';
 
 interface VoiceRecorderProps {
-  onUpload: (file: File) => Promise<void>;
+  onUpload: (file: File, title?: string) => Promise<void>;
   isUploading?: boolean;
   progress?: number;
 }
@@ -129,18 +129,20 @@ export function VoiceRecorder({
     );
 
     try {
-      await onUpload(file);
+      await onUpload(file, title);
       clearRecording();
     } catch (error) {
       console.error('Upload failed:', error);
     }
-  }, [recordedBlob, onUpload, clearRecording]);
+  }, [recordedBlob, title, onUpload, clearRecording]);
 
   const formatDuration = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   return (
     <Card>
@@ -178,10 +180,35 @@ export function VoiceRecorder({
 
             <div className="flex justify-center gap-3">
               {!isRecording ? (
-                <Button onClick={startRecording} disabled={isUploading}>
-                  <Mic className="w-4 h-4 mr-2" />
-                  Start Recording
-                </Button>
+                <>
+                  <Button onClick={startRecording} disabled={isUploading}>
+                    <Mic className="w-4 h-4 mr-2" />
+                    Start Recording
+                  </Button>
+                  <input
+                    key="audio-file-input"
+                    type="file"
+                    ref={fileInputRef}
+                    className="hidden"
+                    accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        setRecordedBlob(file);
+                        const url = URL.createObjectURL(file);
+                        setAudioUrl(url);
+                      }
+                    }}
+                  />
+                  <Button
+                    variant="outline"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isUploading}
+                  >
+                    <Upload className="w-4 h-4 mr-2" />
+                    Upload Audio File
+                  </Button>
+                </>
               ) : (
                 <Button onClick={stopRecording} variant="danger">
                   <Square className="w-4 h-4 mr-2" />
@@ -191,7 +218,7 @@ export function VoiceRecorder({
             </div>
 
             <p className="mt-4 text-sm text-gray-500">
-              Click to start recording your voice note
+              Click to start recording or upload an existing audio file
             </p>
           </div>
         ) : (
@@ -238,6 +265,7 @@ export function VoiceRecorder({
                 Title (optional)
               </label>
               <input
+                key="title-input"
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
