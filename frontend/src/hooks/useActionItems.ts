@@ -4,10 +4,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { actionItemsApi } from '@/lib/api';
 import type { ActionItemUpdateInput } from '@/types/note';
 
-export function usePendingActionItems(limit = 50) {
+export function usePendingActionItems(limit = 50, priority?: string) {
   return useQuery({
-    queryKey: ['actionItems', 'pending', limit],
-    queryFn: () => actionItemsApi.getPending(limit),
+    queryKey: ['actionItems', 'pending', limit, priority],
+    queryFn: () => actionItemsApi.getPending(limit, priority),
   });
 }
 

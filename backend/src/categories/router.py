@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -8,8 +8,65 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.database import get_async_session
 from src.categories.models import Category
 from src.categories.schemas import CategoryCreate, CategoryRead, CategoryUpdate, CategoryTreeNode
+from src.categories.ai_service import CategoryAIService
 
 router = APIRouter(prefix="/categories", tags=["categories"])
+
+
+@router.get("/smart", response_model=List[Dict[str, Any]])
+async def get_smart_categories(
+    session: AsyncSession = Depends(get_async_session)
+):
+    """Get dynamic 'smart' categories."""
+    service = CategoryAIService(session)
+    return await service.get_smart_categories()
+
+
+from pydantic import BaseModel
+
+
+class NoteSuggestRequest(BaseModel):
+    content: str
+    top_k: int = 3
+
+
+@router.post("/suggest", response_model=List[Dict[str, Any]])
+async def suggest_categories(
+    request: NoteSuggestRequest,
+    session: AsyncSession = Depends(get_async_session)
+):
+    """Suggest categories for a new note."""
+    service = CategoryAIService(session)
+    return await service.suggest_categories(request.content, request.top_k)
+
+
+@router.get("/search", response_model=List[Dict[str, Any]])
+async def semantic_search_categories(
+    q: str,
+    limit: int = 5,
+    session: AsyncSession = Depends(get_async_session)
+):
+    """Semantic search for categories."""
+    service = CategoryAIService(session)
+    return await service.semantic_search_categories(q, limit)
+
+
+@router.post("/{category_id}/summarize")
+async def summarize_category(
+    category_id: UUID,
+    session: AsyncSession = Depends(get_async_session)
+):
+    """Auto-generate category description based on its notes."""
+    service = CategoryAIService(session)
+    description = await service.auto_generate_description(category_id)
+    
+    # Update category
+    category = await session.get(Category, category_id)
+    if category:
+        category.description = description
+        await session.commit()
+        
+    return {"description": description}
 
 
 @router.get("", response_model=List[CategoryRead])
@@ -31,16 +88,51 @@ async def list_categories(
 
 
 @router.get("/tree", response_model=List[CategoryTreeNode])
-async def get_category_tree(session: AsyncSession = Depends(get_async_session)):
-    """Get categories as a hierarchical tree."""
-    result = await session.execute(select(Category))
+async def get_category_tree(
+    session: AsyncSession = Depends(get_async_session),
+    include_archived: bool = False
+):
+    """Get categories as a hierarchical tree with counts."""
+    from sqlalchemy.orm import selectinload
+    from src.notes.models import Note, ActionItem
+
+    # Fetch all categories with their notes and action items (through notes)
+    query = select(Category).options(
+        selectinload(Category.notes).selectinload(Note.action_items)
+    )
+    
+    if not include_archived:
+        query = query.where(Category.is_archived == False)
+        
+    query = query.order_by(Category.position.asc(), Category.name.asc())
+    
+    result = await session.execute(query)
     all_categories = result.scalars().all()
     
-    # Map for easy access - use CategoryRead first to avoid lazy loading relationships
-    nodes = {
-        c.id: CategoryTreeNode(**CategoryRead.model_validate(c).model_dump(), children=[])
-        for c in all_categories
-    }
+    # Map for easy access
+    nodes = {}
+    for c in all_categories:
+        # Calculate counts
+        note_count = len(c.notes)
+        action_item_count = sum(len(n.action_items) for n in c.notes)
+        
+        node_data = CategoryRead.model_validate(c).model_dump()
+        node_data["note_count"] = note_count
+        node_data["action_item_count"] = action_item_count
+        node_data["notes"] = [
+            {
+                "id": str(n.id),
+                "title": n.title,
+                "summary": n.summary,
+                "source_type": n.source_type,
+                "note_type": n.note_type,
+                "processing_status": n.processing_status,
+                "created_at": n.created_at.isoformat() if n.created_at else None
+            } for n in c.notes
+        ]
+        
+        nodes[c.id] = CategoryTreeNode(**node_data, children=[])
+        
     root_nodes = []
     
     for category in all_categories:
@@ -52,6 +144,55 @@ async def get_category_tree(session: AsyncSession = Depends(get_async_session)):
             root_nodes.append(node)
             
     return root_nodes
+
+
+@router.post("/templates", status_code=status.HTTP_201_CREATED)
+async def create_category_templates(
+    template_name: str,
+    session: AsyncSession = Depends(get_async_session)
+):
+    """Create a set of categories from a template."""
+    templates = {
+        "meeting_notes": [
+            {"name": "Internal Meetings", "color": "#3b82f6", "icon": "Users"},
+            {"name": "Client Meetings", "color": "#10b981", "icon": "Briefcase"},
+            {"name": "Board Meetings", "color": "#6366f1", "icon": "Shield"},
+        ],
+        "sprint_planning": [
+            {"name": "Backlog", "color": "#94a3b8", "icon": "List"},
+            {"name": "In Progress", "color": "#3b82f6", "icon": "Clock"},
+            {"name": "Review", "color": "#f59e0b", "icon": "Eye"},
+            {"name": "Done", "color": "#10b981", "icon": "CheckCircle"},
+        ],
+        "research": [
+            {"name": "Market Research", "color": "#8b5cf6", "icon": "TrendingUp"},
+            {"name": "Competitor Analysis", "color": "#ec4899", "icon": "Search"},
+            {"name": "User Interview", "color": "#f43f5e", "icon": "User"},
+        ],
+    }
+
+    if template_name not in templates:
+        raise HTTPException(status_code=400, detail="Invalid template name")
+
+    new_categories = []
+    
+    # Create a parent category for the template
+    parent_name = template_name.replace("_", " ").title()
+    parent_cat = Category(
+        name=parent_name,
+        color="#5B21B6", # Deep Purple for template groups
+        icon="FolderTree"
+    )
+    session.add(parent_cat)
+    await session.flush() # Get ID for children
+    
+    for i, item in enumerate(templates[template_name]):
+        cat = Category(**item, position=i, parent_id=parent_cat.id)
+        session.add(cat)
+        new_categories.append(cat)
+
+    await session.commit()
+    return {"message": f"Created {len(new_categories)} categories under '{parent_name}' template folder"}
 
 
 @router.post("", response_model=CategoryRead, status_code=status.HTTP_201_CREATED)

@@ -12,6 +12,7 @@ export interface ChatMessage {
 export interface ChatRequest {
     message: string;
     history: ChatMessage[];
+    category_id?: string;
 }
 
 export interface ChatSource {

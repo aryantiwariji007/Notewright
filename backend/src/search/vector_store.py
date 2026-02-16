@@ -52,9 +52,8 @@ class QdrantService:
         """Lazy load the Qdrant client and ensure collection exists."""
         if self._client is None:
             self._client = QdrantClient(url=self.url)
-        
-        # Always ensure collection exists to handle manual deletions/recreation
-        self._ensure_collection()
+            # Only ensure collection exists once on startup/initialization
+            self._ensure_collection()
         return self._client
 
     def _ensure_collection(self) -> None:
@@ -175,6 +174,20 @@ class QdrantService:
             points_selector=models.PointIdsList(
                 points=[str(note_id)],
             ),
+        )
+
+    def update_note_payload(self, note_id: UUID, payload: Dict[str, Any]) -> None:
+        """
+        Update specific fields in the note payload.
+
+        Args:
+            note_id: The note's UUID.
+            payload: Dictionary of fields to update.
+        """
+        self.client.set_payload(
+            collection_name=COLLECTION_NAME,
+            payload=payload,
+            points=[str(note_id)],
         )
 
     def search(

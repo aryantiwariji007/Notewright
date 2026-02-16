@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.database import get_async_session
-from src.notes.models import NoteType, ProcessingStatus, SourceType
+from src.notes.models import NoteType, ProcessingStatus, SourceType, ActionItemPriority
 from src.notes.schemas import (
     ActionItemResponse,
     ActionItemUpdate,
@@ -22,6 +22,7 @@ from src.notes.schemas import (
     NoteUpdate,
     NoteUploadResponse,
     PaginatedNotesResponse,
+    PaginatedActionItemsResponse,
 )
 from src.notes.service import ActionItemService, NoteService
 from src.notes.upload import UploadService
@@ -418,13 +419,14 @@ async def get_note_action_items(
 action_items_router = APIRouter(prefix="/action-items", tags=["action-items"])
 
 
-@action_items_router.get("/pending", response_model=list[ActionItemResponse])
+@action_items_router.get("/pending", response_model=PaginatedActionItemsResponse)
 async def get_pending_action_items(
     limit: int = Query(50, ge=1, le=100, description="Maximum items to return"),
+    priority: ActionItemPriority | None = Query(None, description="Filter by priority"),
     service: ActionItemService = Depends(get_action_item_service),
-) -> list[ActionItemResponse]:
+) -> PaginatedActionItemsResponse:
     """Get pending action items."""
-    return await service.get_pending(limit)
+    return await service.get_pending(limit, priority.value if priority else None)
 
 
 @action_items_router.get("/{action_item_id}", response_model=ActionItemResponse)

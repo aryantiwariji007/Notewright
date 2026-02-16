@@ -154,16 +154,34 @@ class ActionItemRepository:
         result = await self.session.execute(query)
         return list(result.scalars().all())
 
-    async def get_pending(self, limit: int = 50) -> list[ActionItem]:
-        """Get pending action items."""
+    async def get_pending(self, limit: int = 50, priority: str | None = None) -> tuple[list[ActionItem], int]:
+        """Get pending action items with total count."""
+        # Query for items
         query = (
             select(ActionItem)
             .where(ActionItem.status == "pending")
-            .order_by(ActionItem.due_date.nulls_last(), ActionItem.created_at)
+        )
+        
+        if priority:
+            query = query.where(ActionItem.priority == priority)
+            
+        query = (
+            query.order_by(ActionItem.due_date.nulls_last(), ActionItem.created_at)
             .limit(limit)
         )
+        
+        # Query for total count
+        count_query = select(func.count()).where(ActionItem.status == "pending").select_from(ActionItem)
+        if priority:
+            count_query = count_query.where(ActionItem.priority == priority)
+        
         result = await self.session.execute(query)
-        return list(result.scalars().all())
+        items = list(result.scalars().all())
+        
+        count_result = await self.session.execute(count_query)
+        total = count_result.scalar() or 0
+        
+        return items, total
 
     async def update(self, action_item: ActionItem) -> ActionItem:
         """Update an action item."""

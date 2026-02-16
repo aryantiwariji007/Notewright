@@ -15,7 +15,7 @@ interface CropData {
 }
 
 interface ImageUploaderProps {
-  onUpload: (file: File, cropData?: CropData) => Promise<void>;
+  onUpload: (file: File, title?: string, cropData?: CropData) => Promise<void>;
   isUploading?: boolean;
   progress?: number;
 }
@@ -55,12 +55,12 @@ export function ImageUploader({
     if (!selectedFile) return;
 
     try {
-      await onUpload(selectedFile);
+      await onUpload(selectedFile, title);
       handleClear();
     } catch (error) {
       console.error('Upload failed:', error);
     }
-  }, [selectedFile, onUpload, handleClear]);
+  }, [selectedFile, title, onUpload, handleClear]);
 
   if (!selectedFile) {
     return (

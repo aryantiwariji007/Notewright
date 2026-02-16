@@ -62,6 +62,8 @@ app.include_router(customer_router, prefix=settings.api_v1_prefix)
 app.include_router(companies_router, prefix=settings.api_v1_prefix)
 app.include_router(settings_router, prefix=settings.api_v1_prefix)
 app.include_router(categories_router, prefix=settings.api_v1_prefix)
+from src.webhooks.router import router as webhooks_router
+app.include_router(webhooks_router, prefix=settings.api_v1_prefix)
 
 
 @app.get("/health")

@@ -567,8 +567,33 @@ class ProcessingPipeline:
             return ProcessingResult(success=False, error="Note not found")
 
         text = note.processed_content or note.raw_content
-        if not text:
-            return ProcessingResult(success=False, error="Note has no content to analyze")
+        
+        # If content is missing but media exists, try to extract it first
+        if not text or not text.strip():
+            if note.media:
+                print(f"[Pipeline] Note {note_id} has no content but has media. Attempting extraction first.")
+                media = note.media[0]
+                
+                # We use capture_only=True to ensure we stop after extraction before running our specific analysis
+                original_capture_only = self.capture_only
+                self.capture_only = True
+                
+                if note.source_type == SourceType.IMAGE.value:
+                    ext_result = await self.process_image(note, media)
+                elif note.source_type == SourceType.VOICE.value:
+                    ext_result = await self.process_audio(note, media)
+                else:
+                    return ProcessingResult(success=False, error=f"Unsupported source type for extraction: {note.source_type}")
+                
+                self.capture_only = original_capture_only
+                
+                if not ext_result.success:
+                    return ext_result
+                
+                text = ext_result.extracted_text
+                
+            if not text or not text.strip():
+                return ProcessingResult(success=False, error="Note has no content to analyze and extraction failed or returned nothing")
 
         try:
             # Update note with user-provided context

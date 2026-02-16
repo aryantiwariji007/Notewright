@@ -114,6 +114,7 @@ class VisionExtractionService:
             ".png": "image/png",
             ".gif": "image/gif",
             ".webp": "image/webp",
+            ".pdf": "application/pdf",
         }
         return mime_types.get(suffix, "image/jpeg")
 
@@ -210,6 +211,26 @@ class VisionExtractionService:
     def _call_claude_vision(self, base64_data: str, mime_type: str) -> VisionResult:
         """Call Claude Vision API."""
         try:
+            content_block = {}
+            if mime_type == "application/pdf":
+                content_block = {
+                    "type": "document",
+                    "source": {
+                        "type": "base64",
+                        "media_type": mime_type,
+                        "data": base64_data,
+                    },
+                }
+            else:
+                content_block = {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": mime_type,
+                        "data": base64_data,
+                    },
+                }
+
             response = self.anthropic_client.messages.create(
                 model=self.model,
                 max_tokens=self.max_tokens,
@@ -217,14 +238,7 @@ class VisionExtractionService:
                     {
                         "role": "user",
                         "content": [
-                            {
-                                "type": "image",
-                                "source": {
-                                    "type": "base64",
-                                    "media_type": mime_type,
-                                    "data": base64_data,
-                                },
-                            },
+                            content_block,
                             {
                                 "type": "text",
                                 "text": VISION_EXTRACTION_PROMPT,
@@ -243,6 +257,19 @@ class VisionExtractionService:
     def _call_gemini_vision(self, image_path: Path) -> VisionResult:
         """Call Gemini Vision API using image path."""
         try:
+            mime_type = self._get_mime_type(image_path)
+            
+            # Handle PDF (pass bytes directly)
+            if mime_type == "application/pdf":
+                with open(image_path, "rb") as f:
+                    data = f.read()
+                
+                response = self.gemini_model.generate_content([
+                    VISION_EXTRACTION_PROMPT,
+                    {"mime_type": mime_type, "data": data}
+                ])
+                return self._parse_vision_response(response)
+
             from PIL import Image
             img = Image.open(image_path)
             

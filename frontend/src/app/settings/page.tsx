@@ -1,9 +1,11 @@
 'use client';
 
-import { Settings, Webhook, Bell, UserCircle, BrainCircuit } from 'lucide-react';
+import { UserCircle, BrainCircuit } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { useEffect, useState } from 'react';
 import { settingsApi } from '@/lib/api';
+import { WebhookList } from '@/components/settings/WebhookList';
+import { NotificationSettings } from '@/components/settings/NotificationSettings';
 
 export default function SettingsPage() {
   const [persona, setPersona] = useState<string>('general');
@@ -159,42 +161,10 @@ export default function SettingsPage() {
 
 
         {/* Webhooks */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Webhook className="w-5 h-5 text-gray-600" />
-              <h2 className="font-semibold text-gray-900">Webhooks</h2>
-              <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded">
-                Coming in Phase 7
-              </span>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-gray-600">
-              Configure webhook endpoints to receive notifications when notes are
-              created or action items are detected.
-            </p>
-          </CardContent>
-        </Card>
+        <WebhookList />
 
         {/* Notifications */}
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Bell className="w-5 h-5 text-gray-600" />
-              <h2 className="font-semibold text-gray-900">Notifications</h2>
-              <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded">
-                Coming Soon
-              </span>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <p className="text-sm text-gray-600">
-              Configure notification preferences for action item reminders and
-              processing updates.
-            </p>
-          </CardContent>
-        </Card>
+        <NotificationSettings />
       </div>
     </div>
   );

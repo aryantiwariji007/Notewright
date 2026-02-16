@@ -56,6 +56,12 @@ class ActionItemResponse(BaseSchema):
     completed_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    note_id: UUID
+
+
+class PaginatedActionItemsResponse(PaginatedResponse[ActionItemResponse]):
+    """Response schema for paginated action items."""
+    pass
 
 
 # ================== Note Media ==================

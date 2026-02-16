@@ -62,7 +62,7 @@ export const notesApi = {
             ...(filters?.processing_status && { processing_status: filters.processing_status }),
             ...(filters?.date_from && { date_from: filters.date_from }),
             ...(filters?.date_to && { date_to: filters.date_to }),
-            ...(filters?.search && { q: filters.search }),
+            ...(filters?.search && { search: filters.search }),
             ...(filters?.labels && { labels: filters.labels.join(',') }),
         });
         const { data } = await apiClient.get<PaginatedNotes>(`/notes?${params.toString()}`);
@@ -164,9 +164,21 @@ export const notesApi = {
     },
 };
 
+export interface PaginatedActionItems {
+    items: ActionItem[];
+    total: number;
+    page: number;
+    page_size: number;
+}
+
+
 export const actionItemsApi = {
-    getPending: async (limit = 50): Promise<ActionItem[]> => {
-        const { data } = await apiClient.get<ActionItem[]>(`/action-items/pending?limit=${limit}`);
+    getPending: async (limit = 50, priority?: string): Promise<PaginatedActionItems> => {
+        let url = `/action-items/pending?limit=${limit}`;
+        if (priority) {
+            url += `&priority=${priority}`;
+        }
+        const { data } = await apiClient.get<PaginatedActionItems>(url);
         return data;
     },
 
@@ -197,11 +209,12 @@ export const searchApi = {
         return data;
     },
 
-    semantic: async (query: string, limit = 20, filters?: SearchFilters): Promise<SearchResponse> => {
+    semantic: async (query: string, limit = 20, filters?: SearchFilters, scoreThreshold?: number): Promise<SearchResponse> => {
         const { data } = await apiClient.post<SearchResponse>('/search/semantic', {
             query,
             limit,
             ...filters,
+            score_threshold: scoreThreshold,
         });
         return data;
     },
@@ -216,6 +229,15 @@ export const searchApi = {
             ...(filters?.date_to && { date_to: filters.date_to }),
         });
         const { data } = await apiClient.get<SearchResponse>(`/search/fulltext?${params.toString()}`);
+        return data;
+    },
+
+    quick: async (query: string, limit = 10): Promise<SearchResponse> => {
+        const params = new URLSearchParams({
+            q: query,
+            limit: limit.toString(),
+        });
+        const { data } = await apiClient.get<SearchResponse>(`/search/quick?${params.toString()}`);
         return data;
     },
 };
@@ -245,7 +267,23 @@ export const settingsApi = {
         const { data } = await apiClient.get('/settings');
         return data;
     },
+
+    getNotifications: async (): Promise<NotificationPreferences> => {
+        const { data } = await apiClient.get('/settings/notifications');
+        return data;
+    },
+
+    updateNotifications: async (prefs: NotificationPreferences): Promise<{ preferences: NotificationPreferences }> => {
+        const { data } = await apiClient.put('/settings/notifications', prefs);
+        return data;
+    },
 };
+
+export interface NotificationPreferences {
+    email_digest: boolean;
+    action_item_reminders: boolean;
+    processing_updates: boolean;
+}
 
 export interface Category {
     id: string;
@@ -254,12 +292,17 @@ export interface Category {
     color: string | null;
     icon: string | null;
     parent_id: string | null;
+    position: number;
+    is_archived: boolean;
+    note_count: number;
+    action_item_count: number;
     created_at: string;
     updated_at: string;
 }
 
 export interface CategoryTreeNode extends Category {
     children: CategoryTreeNode[];
+    notes: any[]; // Using any[] for now as a quick fix, ideally use NoteListItem[]
 }
 
 export interface CategoryCreateInput {
@@ -268,6 +311,8 @@ export interface CategoryCreateInput {
     color?: string;
     icon?: string;
     parent_id?: string;
+    position?: number;
+    is_archived?: boolean;
 }
 
 export interface Company {
@@ -380,6 +425,68 @@ export const categoriesApi = {
     delete: async (id: string): Promise<void> => {
         await apiClient.delete(`/categories/${id}`);
     },
+    suggest: async (content: string): Promise<{ id: string; name: string; score: number }[]> => {
+        const { data } = await apiClient.post('/categories/suggest', { content });
+        return data;
+    },
+    summarize: async (id: string): Promise<{ description: string }> => {
+        const { data } = await apiClient.post(`/categories/${id}/summarize`);
+        return data;
+    },
+    getSmart: async (): Promise<any[]> => {
+        const { data } = await apiClient.get('/categories/smart');
+        return data;
+    },
+    search: async (query: string): Promise<{ id: string; name: string; score: number }[]> => {
+        const { data } = await apiClient.get(`/categories/search?q=${encodeURIComponent(query)}`);
+        return data;
+    },
+    createTemplate: async (templateName: string): Promise<{ message: string }> => {
+        const { data } = await apiClient.post(`/categories/templates?template_name=${templateName}`);
+        return data;
+    },
+};
+
+
+export interface Webhook {
+    id: string;
+    url: string;
+    events: string[];
+    description: string | null;
+    is_active: boolean;
+    secret: string | null;
+    headers: Record<string, any> | null;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface WebhookCreateInput {
+    url: string;
+    events: string[];
+    description?: string;
+    is_active?: boolean;
+    secret?: string;
+    headers?: Record<string, any>;
+}
+
+export interface WebhookUpdateInput extends Partial<WebhookCreateInput> { }
+
+export const webhooksApi = {
+    list: async (): Promise<Webhook[]> => {
+        const { data } = await apiClient.get<Webhook[]>('/webhooks/');
+        return data;
+    },
+    create: async (data: WebhookCreateInput): Promise<Webhook> => {
+        const { data: response } = await apiClient.post<Webhook>('/webhooks/', data);
+        return response;
+    },
+    update: async (id: string, data: WebhookUpdateInput): Promise<Webhook> => {
+        const { data: response } = await apiClient.patch<Webhook>(`/webhooks/${id}`, data);
+        return response;
+    },
+    delete: async (id: string): Promise<void> => {
+        await apiClient.delete(`/webhooks/${id}`);
+    }
 };
 
 export default apiClient;

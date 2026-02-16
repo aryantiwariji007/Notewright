@@ -16,9 +16,11 @@ from src.notes.schemas import (
     NoteResponse,
     NoteUpdate,
     PaginatedNotesResponse,
+    PaginatedActionItemsResponse,
 )
 from src.shared.exceptions import NotFoundError
 from src.shared.schemas import PaginatedResponse
+from src.webhooks.service import WebhookService
 
 
 class NoteService:
@@ -60,6 +62,16 @@ class NoteService:
             note.categories = list(result.scalars().all())
 
         note = await self.repository.create(note)
+        
+        # Trigger webhook
+        webhook_service = WebhookService(self.session)
+        await webhook_service.trigger("note.created", {
+            "id": str(note.id),
+            "title": note.title,
+            "source_type": note.source_type,
+            "created_at": note.created_at
+        })
+        
         return NoteResponse.model_validate(note)
 
     async def get_by_id(self, note_id: UUID) -> NoteResponse:
@@ -112,6 +124,7 @@ class NoteService:
             raise NotFoundError("Note", str(note_id))
 
         content_changed = False
+        metadata_changed = False
 
         # Update fields
         if data.title is not None:
@@ -129,6 +142,7 @@ class NoteService:
             current_metadata = note.note_metadata or {}
             current_metadata["user_tags"] = data.tags
             note.note_metadata = current_metadata
+            metadata_changed = True
         if data.labels is not None:
             # Store labels in note_metadata
             current_metadata = note.note_metadata or {}
@@ -147,12 +161,40 @@ class NoteService:
                     select(Category).where(Category.id.in_(data.category_ids))
                 )
                 note.categories = list(result.scalars().all())
+            metadata_changed = True
+
+        # Capture payload data before DB commit potentially expires relationships
+        category_ids_for_payload = [str(c.id) for c in note.categories] if note.categories else []
+        tags_for_payload = []
+        if note.note_metadata and "user_tags" in note.note_metadata:
+            tags_for_payload = note.note_metadata["user_tags"] or []
 
         note = await self.repository.update(note)
 
         # Regenerate embeddings if content changed
         if content_changed:
             await self._regenerate_embeddings(note)
+        elif metadata_changed:
+            try:
+                from src.search.vector_store import get_qdrant_service
+                qdrant_service = get_qdrant_service()
+                
+                payload_update = {
+                    "category_ids": category_ids_for_payload,
+                    "tags": tags_for_payload
+                }
+                    
+                qdrant_service.update_note_payload(note.id, payload_update)
+            except Exception as e:
+                print(f"Warning: Failed to update metadata for note {note.id}: {e}")
+
+        # Trigger webhook
+        webhook_service = WebhookService(self.session)
+        await webhook_service.trigger("note.updated", {
+            "id": str(note.id),
+            "title": note.title,
+            "processing_status": note.processing_status
+        })
 
         return NoteResponse.model_validate(note)
 
@@ -175,6 +217,8 @@ class NoteService:
             if note.key_information and isinstance(note.key_information, dict):
                 tags = note.key_information.get("tags_suggested", [])
 
+            category_ids = [str(c.id) for c in note.categories] if note.categories else []
+
             qdrant_service.upsert_note(
                 note_id=note.id,
                 embedding=embedding,
@@ -184,6 +228,7 @@ class NoteService:
                 processing_status=note.processing_status,
                 created_at=note.created_at,
                 tags=tags,
+                category_ids=category_ids,
             )
         except Exception as e:
             # Log but don't fail the update if embedding fails
@@ -226,10 +271,18 @@ class ActionItemService:
         items = await self.repository.get_by_note_id(note_id)
         return [ActionItemResponse.model_validate(item) for item in items]
 
-    async def get_pending(self, limit: int = 50) -> list[ActionItemResponse]:
-        """Get pending action items."""
-        items = await self.repository.get_pending(limit)
-        return [ActionItemResponse.model_validate(item) for item in items]
+    async def get_pending(self, limit: int = 50, priority: str | None = None) -> PaginatedActionItemsResponse:
+        """Get pending action items with total count."""
+        items, total = await self.repository.get_pending(limit, priority)
+        
+        response_items = [ActionItemResponse.model_validate(item) for item in items]
+        
+        return PaginatedActionItemsResponse.create(
+            items=response_items,
+            total=total,
+            page=1,
+            page_size=limit
+        )
 
     async def update(
         self,
@@ -256,4 +309,16 @@ class ActionItemService:
                 action_item.completed_at = datetime.now()
 
         action_item = await self.repository.update(action_item)
+        
+        # Trigger webhook
+        if data.status: # Only trigger if status changed or similar significant update
+             webhook_service = WebhookService(self.session)
+             await webhook_service.trigger("action_item.updated", {
+                 "id": str(action_item.id),
+                 "note_id": str(action_item.note_id),
+                 "content": action_item.content,
+                 "status": action_item.status,
+                 "updated_at": datetime.now() # using now since updated_at might not be on model base
+             })
+
         return ActionItemResponse.model_validate(action_item)
