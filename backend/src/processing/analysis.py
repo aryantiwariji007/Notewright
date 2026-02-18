@@ -1,11 +1,10 @@
-"""Claude API analysis service for intelligent note processing."""
+"""AI analysis service for intelligent note processing using Gemini/Claude."""
 
 import json
 from dataclasses import dataclass
 from enum import Enum
 
 from anthropic import Anthropic
-from ollama import Client
 
 from src.config import get_settings
 
@@ -211,7 +210,6 @@ class AIAnalysisService:
     def __init__(self, api_key: str | None = None):
         self.api_key = api_key or settings.anthropic_api_key
         self._anthropic_client: Anthropic | None = None
-        self._ollama_client: Client | None = None
 
     @property
     def anthropic_client(self) -> Anthropic:
@@ -222,23 +220,22 @@ class AIAnalysisService:
             self._anthropic_client = Anthropic(api_key=self.api_key)
         return self._anthropic_client
 
-    @property
-    def ollama_client(self) -> Client:
-        """Lazy-load the Ollama client."""
-        if self._ollama_client is None:
-            self._ollama_client = Client(host=settings.ollama_base_url)
-        return self._ollama_client
 
     def _analyze_with_gemini(self, prompt: str) -> AnalysisResult:
         """Analyze content using Gemini API."""
         try:
-            import google.generativeai as genai
-            genai.configure(api_key=settings.google_api_key)
-            model = genai.GenerativeModel("gemini-3-flash-preview")
+            from google import genai
+            from google.genai import types
             
-            response = model.generate_content(
-                prompt,
-                generation_config=genai.GenerationConfig(
+            client = genai.Client(api_key=settings.google_api_key)
+            # Use gemini-2.0-flash which is the current ultra-fast stable model
+            # Use Gemini model configured in settings (default gemini-2.0-flash)
+            model_id = settings.vision_model 
+            
+            response = client.models.generate_content(
+                model=model_id,
+                contents=prompt,
+                config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                     temperature=0.1
                 )
@@ -349,29 +346,9 @@ class AIAnalysisService:
 
         if settings.ai_provider == "gemini":
             return self._analyze_with_gemini(prompt)
-        elif settings.ai_provider == "ollama":
-            return self._analyze_with_ollama(prompt)
         else:
             return self._analyze_with_claude(prompt)
 
-    def _analyze_with_ollama(self, prompt: str) -> AnalysisResult:
-        """Analyze using Ollama."""
-        try:
-            response = self.ollama_client.chat(
-                model=settings.ollama_model,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                format="json",  # Force JSON output
-                options={"temperature": 0.1}
-            )
-            
-            response_text = response['message']['content']
-            return self._parse_response(response_text)
-
-        except Exception as e:
-            print(f"Ollama analysis error: {e}")
-            return self._create_empty_result()
 
     def _analyze_with_claude(self, prompt: str) -> AnalysisResult:
         """Analyze using Claude."""

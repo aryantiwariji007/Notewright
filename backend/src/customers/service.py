@@ -46,6 +46,14 @@ class CustomerService:
         result = await self.session.execute(query)
         return list(result.scalars().all())
 
+    async def delete_customer(self, id: UUID) -> bool:
+        customer = await self.get_customer(id)
+        if not customer:
+            return False
+        await self.session.delete(customer)
+        await self.session.commit()
+        return True
+
     async def get_customer_notes(self, customer_id: UUID) -> List:
         """Get all notes linked to a specific customer."""
         from src.notes.models import Note

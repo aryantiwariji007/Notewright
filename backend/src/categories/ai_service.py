@@ -138,16 +138,23 @@ class CategoryAIService:
         
         try:
             # Direct call to model for simple completion
-            import google.generativeai as genai
+            from google import genai
             from src.config import get_settings
             settings = get_settings()
             
             if not settings.google_api_key:
                 return "Collection of research and reference notes."
                 
-            genai.configure(api_key=settings.google_api_key)
-            model = genai.GenerativeModel("gemini-1.5-flash")
-            response = await model.generate_content_async(prompt)
+            import anyio
+            client = genai.Client(api_key=settings.google_api_key)
+            model_id = "gemini-2.0-flash"
+            
+            response = await anyio.to_thread.run_sync(
+                lambda: client.models.generate_content(
+                    model=model_id,
+                    contents=prompt
+                )
+            )
             return response.text.strip()
         except Exception as e:
             print(f"Summarization error: {e}")

@@ -50,7 +50,8 @@ export function CategoryItem({
     const [isExpanded, setIsExpanded] = useState(false);
     const hasChildren = node.children && node.children.length > 0;
     const hasNotes = node.notes && node.notes.length > 0;
-    const hasContent = hasChildren || hasNotes;
+    const hasActionItems = node.action_items && node.action_items.length > 0;
+    const hasContent = hasChildren || hasNotes || hasActionItems;
 
     const { setNodeRef, isOver } = useDroppable({
         id: `droppable-${node.id}`,
@@ -182,9 +183,51 @@ export function CategoryItem({
                         exit={{ height: 0, opacity: 0 }}
                         className="overflow-hidden border-l border-gray-100 ml-4 pl-1 space-y-2"
                     >
+                        {/* Render Action Items */}
+                        {node.action_items && node.action_items.length > 0 && (
+                            <div className="py-2 pl-4 space-y-2">
+                                <div className="flex items-center gap-2 px-1 mb-1">
+                                    <CheckSquare className="w-3.5 h-3.5 text-gray-400" />
+                                    <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Tasks</h4>
+                                </div>
+                                {node.action_items.map((item) => (
+                                    <div
+                                        key={item.id}
+                                        className="flex items-center gap-3 p-3 bg-white border border-gray-50 rounded-xl hover:border-gray-200 transition-all group"
+                                    >
+                                        <div className={cn(
+                                            "w-2 h-2 rounded-full",
+                                            item.status === 'completed' ? "bg-green-500" : "bg-gray-300"
+                                        )} />
+                                        <div className="flex-1 min-w-0">
+                                            <p className={cn(
+                                                "text-xs font-semibold text-gray-700 truncate",
+                                                item.status === 'completed' && "line-through text-gray-400"
+                                            )}>
+                                                {item.content}
+                                            </p>
+                                        </div>
+                                        <div className={cn(
+                                            "px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-tighter shadow-sm",
+                                            item.priority === 'urgent' ? "bg-red-100 text-red-600" :
+                                                item.priority === 'high' ? "bg-orange-100 text-orange-600" :
+                                                    item.priority === 'medium' ? "bg-blue-100 text-blue-600" :
+                                                        "bg-gray-100 text-gray-600"
+                                        )}>
+                                            {item.priority}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
                         {/* Render Notes */}
                         {hasNotes && (
                             <div className="py-2 pl-4 space-y-2">
+                                <div className="flex items-center gap-2 px-1 mb-1">
+                                    <FileText className="w-3.5 h-3.5 text-gray-400" />
+                                    <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Documents</h4>
+                                </div>
                                 {node.notes.map((note) => (
                                     <DraggableNote key={note.id} note={note as any} />
                                 ))}

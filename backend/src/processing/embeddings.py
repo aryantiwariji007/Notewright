@@ -18,11 +18,16 @@ class EmbeddingsService:
         Initialize the embeddings service.
 
         Args:
+        Args:
+        Args:
             model_name: The sentence-transformers model to use.
                        Default is BAAI/bge-base-en-v1.5 (768 dimensions, high quality).
         """
         self.model_name = model_name
         self._model = None
+        self._lock = None # Initialize lazily or in __init__
+        import threading
+        self._load_lock = threading.Lock()
         # Instructions for BGE model
         # For BGE, only queries usually need a prefix
         self.index_instruction = "" 
@@ -32,9 +37,11 @@ class EmbeddingsService:
     def model(self):
         """Lazy load the model to avoid slow startup."""
         if self._model is None:
-            from sentence_transformers import SentenceTransformer
-            print(f"Loading SentenceTransformer model: {self.model_name}...")
-            self._model = SentenceTransformer(self.model_name)
+            with self._load_lock:
+                if self._model is None:
+                    from sentence_transformers import SentenceTransformer
+                    print(f"Loading SentenceTransformer model: {self.model_name}...")
+                    self._model = SentenceTransformer(self.model_name)
         return self._model
 
     @property

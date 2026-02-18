@@ -83,22 +83,18 @@ class Note(Base, UUIDMixin, TimestampMixin):
     media: Mapped[list["NoteMedia"]] = relationship(
         back_populates="note",
         cascade="all, delete-orphan",
-        lazy="selectin",
     )
     action_items: Mapped[list["ActionItem"]] = relationship(
         back_populates="note",
         cascade="all, delete-orphan",
-        lazy="selectin",
     )
     customers: Mapped[list["Customer"]] = relationship(
         secondary="customer_notes",
         back_populates="notes",
-        lazy="selectin",
     )
     categories: Mapped[list["Category"]] = relationship(
         secondary=note_categories,
         back_populates="notes",
-        lazy="selectin",
     )
 
 

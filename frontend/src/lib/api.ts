@@ -10,6 +10,7 @@ import type {
     EmailDraftRequest,
     EmailDraftResponse,
     ActionItem,
+    ActionItemCreateInput,
     ActionItemUpdateInput,
     SourceType,
     NoteType,
@@ -17,7 +18,10 @@ import type {
     NoteUploadResponse
 } from '@/types/note';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+const isServer = typeof window === 'undefined';
+const API_BASE_URL = isServer
+    ? (process.env.INTERNAL_API_URL || 'http://backend:8000/api/v1')
+    : (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1');
 
 const apiClient = axios.create({
     baseURL: API_BASE_URL,
@@ -191,13 +195,23 @@ export const actionItemsApi = {
         const { data: responseData } = await apiClient.patch<ActionItem>(`/action-items/${id}`, data);
         return responseData;
     },
+
+    create: async (data: ActionItemCreateInput): Promise<ActionItem> => {
+        const { data: responseData } = await apiClient.post<ActionItem>('/action-items', data);
+        return responseData;
+    },
+
+    delete: async (id: string): Promise<void> => {
+        await apiClient.delete(`/action-items/${id}`);
+    },
 };
 
 export const searchApi = {
-    combined: async (query: string, limit = 50, filters?: SearchFilters): Promise<SearchResponse> => {
+    combined: async (query: string, limit = 50, filters?: SearchFilters, semanticWeight?: number): Promise<SearchResponse> => {
         const params = new URLSearchParams({
             q: query,
             limit: limit.toString(),
+            ...(semanticWeight !== undefined && { semantic_weight: semanticWeight.toString() }),
             ...(filters?.source_type && { source_type: filters.source_type }),
             ...(filters?.note_type && { note_type: filters.note_type }),
             ...(filters?.processing_status && { processing_status: filters.processing_status }),
@@ -303,6 +317,7 @@ export interface Category {
 export interface CategoryTreeNode extends Category {
     children: CategoryTreeNode[];
     notes: any[]; // Using any[] for now as a quick fix, ideally use NoteListItem[]
+    action_items: ActionItem[];
 }
 
 export interface CategoryCreateInput {
@@ -392,6 +407,10 @@ export const customersApi = {
     getNotes: async (id: string): Promise<NoteListItem[]> => {
         const { data } = await apiClient.get<NoteListItem[]>(`/customers/${id}/notes`);
         return data;
+    },
+
+    delete: async (id: string): Promise<void> => {
+        await apiClient.delete(`/customers/${id}`);
     },
 };
 

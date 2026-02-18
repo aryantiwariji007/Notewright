@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.notes.models import ActionItem, Note, NoteMedia, ProcessingStatus, SourceType
 from src.notes.repository import NoteRepository
 from src.processing.storage import get_storage_service
-from src.processing.ocr import get_ocr_service
+# from src.processing.ocr import get_ocr_service
 from src.processing.vision import get_vision_service
 from src.processing.transcription import get_transcription_service
 from src.processing.analysis import get_analysis_service, AnalysisResult
@@ -55,7 +55,7 @@ class ProcessingPipeline:
         self.session = session
         self.repository = NoteRepository(session)
         self.storage = get_storage_service()
-        self.ocr = get_ocr_service()
+        # self.ocr = get_ocr_service()  # OCR Disabled
         self.transcription = get_transcription_service()
         self.skip_analysis = skip_analysis
         self.capture_only = capture_only  # If True, don't run analysis until context provided
@@ -306,10 +306,13 @@ class ProcessingPipeline:
                     error=f"Image file not found: {media.file_path}",
                 )
 
-            # Get image info
-            image_info = self.ocr.get_image_info(full_path)
-            media.width = image_info["width"]
-            media.height = image_info["height"]
+            # Get image info using PIL directly (skip for PDFs)
+            is_pdf = full_path.suffix.lower() == ".pdf"
+            if not is_pdf:
+                from PIL import Image
+                with Image.open(full_path) as img:
+                    media.width = img.width
+                    media.height = img.height
 
             # Extract text using Vision API or OCR fallback
             extraction_confidence = None
@@ -329,12 +332,11 @@ class ProcessingPipeline:
                     "confidence": vision_result.confidence,
                     "has_diagrams": vision_result.has_diagrams,
                     "unclear_count": vision_result.unclear_count,
+                    "model": settings.vision_model,
                 }
             else:
-                print(f"[Pipeline] Vision service not available, falling back to OCR for {media.file_path}")
-                # Fallback to Tesseract OCR
-                extracted_text = self.ocr.extract_text(full_path)
-                print(f"[Pipeline] OCR extracted {len(extracted_text)} chars")
+                 # Vision service unavailable or failed initialization
+                 raise RuntimeError("Vision service unavailable. Please configure Gemini/Claude API keys.")
 
             # Update media with transcription
             media.transcription = extracted_text
@@ -362,6 +364,7 @@ class ProcessingPipeline:
             await self._generate_embeddings(note, extracted_text)
 
             note.processing_status = ProcessingStatus.COMPLETED.value
+            note.processing_error = None
             await self.session.commit()
 
             return ProcessingResult(
@@ -437,6 +440,7 @@ class ProcessingPipeline:
             await self._generate_embeddings(note, result["text"])
 
             note.processing_status = ProcessingStatus.COMPLETED.value
+            note.processing_error = None
             await self.session.commit()
 
             return ProcessingResult(
@@ -492,6 +496,7 @@ class ProcessingPipeline:
             await self._generate_embeddings(note, text)
 
             note.processing_status = ProcessingStatus.COMPLETED.value
+            note.processing_error = None
             await self.session.commit()
 
             return ProcessingResult(

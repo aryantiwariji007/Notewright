@@ -28,7 +28,7 @@ NoteWright uses Gemini 3 Flash as the primary engine for document reasoning, ima
 
 2.  **Start Services**:
     ```bash
-    docker-compose up -d --build
+    docker-compose --env-file ..\.env up -d
     ```
     This will start:
     - PostgreSQL (Metadata & Action Items)

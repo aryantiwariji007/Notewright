@@ -1,128 +1,74 @@
-# Local Development Guide (Running Without Docker Compose)
+# Local Development Workflow
 
-This guide explains how to run the NoteWright code directly on your machine (Windows) while only using Docker for the database infrastructure. This allows for faster development cycles (hot reloading, debugging).
+This guide details the recommended workflow for developing and running NoteWright locally using Docker Compose. This ensures your development environment matches production and simplifies service management.
 
-## Prerequisites
-
-1.  **Python 3.12+**
-2.  **Node.js 20+**
-3.  **PaddleOCR** (Replaces Tesseract):
-    *   No system installation required for basic usage on Windows.
-    *   It will be installed automatically via `pip install -r requirements.txt`.
-    *   (Optional) If you have a GPU, ensure CUDA is installed for faster processing.
-4.  **FFmpeg**:
-    *   Download from: [https://ffmpeg.org/download.html](https://ffmpeg.org/download.html)
-    *   Add the `bin` folder to your System PATH.
-5.  **Docker Desktop** (Recommended for running databases) creates the easiest setup.
-    *   *Alternative*: Install PostgreSQL, Redis, and Qdrant manually on Windows.
+## 📋 Prerequisites
+- **Docker Desktop** (Running)
+- **.env** file in the project root (see [Start Guide](STARTUP_GUIDE.md))
 
 ---
 
-## Step 1: Start Infrastructure (Databases)
+## 🚀 Starting the Application (Preferred Method)
 
-Instead of running the whole app in Docker, we will only run the databases (Postgres, Redis, Qdrant).
+The entire application stack (Frontend, Backend, Worker, Database, Redis, Qdrant) is containerized. To start it:
 
-1.  Open a terminal in the `docker` folder.
-2.  Run the following command:
-    ```powershell
-    docker-compose up -d postgres redis qdrant
-    ```
-    *This starts the databases on their default ports (5432, 6379, 6333).*
+1. Open your terminal in the project root.
+2. Navigate to the `docker` directory:
+   ```powershell
+   cd docker
+   ```
+3. Run the following command:
+   ```powershell
+   docker-compose --env-file ..\.env up -d
+   ```
+   *This command loads the `.env` file from the parent directory and starts all services in the background (`-d`).*
 
----
-
-## Step 2: Setup Backend
-
-1.  **Navigate to backend**:
-    ```powershell
-    cd backend
-    ```
-
-2.  **Create Virtual Environment**:
-    ```powershell
-    python -m venv venv
-    ```
-
-3.  **Activate Virtual Environment**:
-    ```powershell
-    .\venv\Scripts\Activate
-    ```
-
-4.  **Install Dependencies**:
-    ```powershell
-    pip install -r requirements.txt
-    ```
-
-5.  **Run Migrations**:
-    ```powershell
-    alembic upgrade head
-    ```
-
-6.  **Run the API Server**:
-    ```powershell
-    uvicorn src.main:app --reload
-    ```
-    *The API is now running at [http://localhost:8000](http://localhost:8000)*
+### Component URLs
+Once running, access the services at:
+- **Frontend Dashboard**: [http://localhost:3000](http://localhost:3000)
+- **Backend API Docs**: [http://localhost:8000/docs](http://localhost:8000/docs)
+- **Qdrant Dashboard**: [http://localhost:6333/dashboard](http://localhost:6333/dashboard)
 
 ---
 
-## Step 3: Setup Worker (Background Tasks)
+## 🛠 Managing Services
 
-The worker processes OCR and AI tasks. Run this in a **new terminal**.
+### Viewing Logs
+To see the logs of a specific service (e.g., backend errors or worker processing):
+```powershell
+# In the docker directory
+docker-compose logs -f backend
+# or
+docker-compose logs -f worker
+```
+*(Press `Ctrl+C` to exit log view)*
 
-1.  **Navigate to backend** (The worker uses the backend environment):
-    ```powershell
-    cd backend
-    ```
+### Rebuilding a Service
+If you make code changes (e.g., in the backend), you may need to rebuild the specific container to see updates if hot-reloading isn't sufficient or if you installed new dependencies:
+```powershell
+docker-compose up -d --build backend
+```
 
-2.  **Activate Virtual Environment**:
-    ```powershell
-    .\venv\Scripts\Activate
-    ```
-
-3.  **Set PYTHONPATH** (Required so the worker can find the backend code):
-    ```powershell
-    $env:PYTHONPATH = "$PWD;../worker"
-    ```
-    *(Or on standard Command Prompt: `set PYTHONPATH=%cd%;..\worker`)*
-
-4.  **Run the Worker**:
-    ```powershell
-    arq worker.worker.main.WorkerSettings
-    ```
-    *Note: If that fails due to path issues, try running from the root folder:*
-    ```powershell
-    # From project root
-    $env:PYTHONPATH = "$PWD\backend;$PWD\worker"
-    arq worker.main.WorkerSettings
-    ```
+### Stopping Everything
+To stop and remove the containers:
+```powershell
+docker-compose down
+```
 
 ---
 
-## Step 4: Setup Frontend
+## ⚠️ Common Warnings & Troubleshooting
 
-Run this in a **new terminal**.
+### API Key Warnings
+You may see warnings like this during startup:
+```
+WARN[0000] The "ANTHROPIC_API_KEY" variable is not set. Defaulting to a blank string.
+```
+**This is normal and safe to ignore.**
+- It happens because Docker Compose looks for these variables in your shell environment if they aren't explicitly defined in the `.env` file passed. 
+- The application will still start, and `ANTHROPIC_API_KEY` (or others) will simply be empty or use defaults defined in `backend/src/config.py`.
 
-1.  **Navigate to frontend**:
-    ```powershell
-    cd frontend
-    ```
-
-2.  **Install Dependencies**:
-    ```powershell
-    npm install
-    ```
-
-3.  **Run Development Server**:
-    ```powershell
-    npm run dev
-    ```
-    *The frontend is now running at [http://localhost:3000](http://localhost:3000)*
-
----
-
-## Verification
-
-1.  Go to [http://localhost:3000](http://localhost:3000).
-2.  Upload a file or create a note.
-3.  Check the **Worker** terminal window to see the job being processed.
+### Port Conflicts
+If a port (e.g., 5432 or 3000) is already in use:
+1. Check if another instance of Postgres or a dev server is running.
+2. Stop the conflicting service or modify the `ports` mapping in `docker/docker-compose.yml`.

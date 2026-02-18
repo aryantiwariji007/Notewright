@@ -2,10 +2,9 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# Install system dependencies for Tesseract, FFmpeg, and PostgreSQL
+# Install only REQUIRED system dependencies
 RUN apt-get update && apt-get install -y \
     libgomp1 \
-    libgl1-mesa-glx \
     ffmpeg \
     libpq-dev \
     gcc \
@@ -13,7 +12,8 @@ RUN apt-get update && apt-get install -y \
 
 # Install Python dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir --default-timeout=1000 -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --default-timeout=1000 -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
 
 # Copy application code
 COPY src/ ./src/
@@ -25,4 +25,5 @@ RUN mkdir -p /app/storage
 
 EXPOSE 8000
 
+# Run FastAPI with uvicorn
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]

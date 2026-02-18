@@ -63,13 +63,13 @@ NoteWright is built as a distributed system using a task-queue architecture to h
 The fastest way to get NoteWright running is using Docker Compose:
 
 ```bash
-# Clone the repository
-git clone https://github.com/your-org/notewright.git
-cd notewright
+# Navigate to the docker directory
+cd docker
 
-# Start all services
-docker-compose -f docker/docker-compose.yml up --build
+# Start all services using the root .env file
+docker-compose --env-file ..\.env up -d
 ```
+*Note: The `--env-file` flag ensures the `.env` from your project root is loaded correctly.*
 *Access the dashboard at `http://localhost:3000` and API docs at `http://localhost:8000/docs`.*
 
 ---

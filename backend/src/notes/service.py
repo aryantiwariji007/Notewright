@@ -9,6 +9,7 @@ from sqlalchemy import select
 from src.notes.repository import ActionItemRepository, NoteRepository
 from src.notes.schemas import (
     ActionItemResponse,
+    ActionItemCreate,
     ActionItemUpdate,
     NoteCreate,
     NoteFilters,
@@ -61,7 +62,22 @@ class NoteService:
             )
             note.categories = list(result.scalars().all())
 
+        # Create note first to get ID
         note = await self.repository.create(note)
+
+        # Then re-fetch with eager loading to prevent MissingGreenlet error
+        from sqlalchemy.orm import selectinload
+        stmt = (
+            select(Note)
+            .options(
+                selectinload(Note.categories),
+                selectinload(Note.media),
+                selectinload(Note.action_items)
+            )
+            .where(Note.id == note.id)
+        )
+        result = await self.session.execute(stmt)
+        note = result.scalar_one()
         
         # Trigger webhook
         webhook_service = WebhookService(self.session)
@@ -211,7 +227,10 @@ class NoteService:
             if not text or not text.strip():
                 return
 
-            embedding = embeddings_service.embed_note(note.title, text)
+            import anyio
+            embedding = await anyio.to_thread.run_sync(
+                embeddings_service.embed_note, note.title, text
+            )
 
             tags = []
             if note.key_information and isinstance(note.key_information, dict):
@@ -258,6 +277,26 @@ class ActionItemService:
     def __init__(self, session: AsyncSession):
         self.session = session
         self.repository = ActionItemRepository(session)
+
+    async def create(self, data: ActionItemCreate) -> ActionItemResponse:
+        """Create a new action item."""
+        action_item = ActionItem(
+            note_id=data.note_id,
+            content=data.content,
+            assignee=data.assignee,
+            due_date=data.due_date,
+            priority=data.priority.value,
+            status=ActionItemStatus.PENDING.value,
+        )
+        action_item = await self.repository.create(action_item)
+        return ActionItemResponse.model_validate(action_item)
+
+    async def delete(self, action_item_id: UUID) -> None:
+        """Delete an action item."""
+        action_item = await self.repository.get_by_id(action_item_id)
+        if not action_item:
+            raise NotFoundError("ActionItem", str(action_item_id))
+        await self.repository.delete(action_item)
 
     async def get_by_id(self, action_item_id: UUID) -> ActionItemResponse:
         """Get an action item by ID."""

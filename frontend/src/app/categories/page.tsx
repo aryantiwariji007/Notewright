@@ -45,7 +45,9 @@ export default function CategoriesPage() {
   const [chatCategory, setChatCategory] = useState<Category | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearchQuery = useDebounce(searchQuery, 300);
   const [categorySearchQuery, setCategorySearchQuery] = useState('');
+  const debouncedCategorySearchQuery = useDebounce(categorySearchQuery, 300);
   const [isSearchingCategories, setIsSearchingCategories] = useState(false);
   const [smartCategories, setSmartCategories] = useState<any[]>([]);
   const [suggestions, setSuggestions] = useState<any[]>([]);
@@ -70,11 +72,12 @@ export default function CategoriesPage() {
   };
   const [allNotes, setAllNotes] = useState<NoteListItem[]>([]);
 
-  const fetchNotes = async () => {
+  const fetchNotes = async (query?: string) => {
     try {
+      const search = query !== undefined ? query : debouncedSearchQuery;
       // Fetch more notes for the repository
-      const data = await notesApi.list(1, searchQuery ? 50 : 20, {
-        search: searchQuery || undefined
+      const data = await notesApi.list(1, search ? 50 : 20, {
+        search: search || undefined
       });
       setAllNotes(data.items);
       setUncategorizedNotes(data.items.filter(n => !n.categories || n.categories.length === 0));
@@ -114,8 +117,28 @@ export default function CategoriesPage() {
   }, []);
 
   useEffect(() => {
-    fetchNotes();
-  }, [searchQuery]);
+    fetchNotes(debouncedSearchQuery);
+  }, [debouncedSearchQuery]);
+
+  useEffect(() => {
+    const searchCategories = async () => {
+      if (debouncedCategorySearchQuery.length > 2) {
+        setIsSearchingCategories(true);
+        try {
+          const results = await categoriesApi.search(debouncedCategorySearchQuery);
+          setSuggestions(results);
+        } catch (err) {
+          console.error("Search failed:", err);
+        } finally {
+          setIsSearchingCategories(false);
+        }
+      } else {
+        setSuggestions([]);
+        setIsSearchingCategories(false);
+      }
+    };
+    searchCategories();
+  }, [debouncedCategorySearchQuery]);
 
   // Clear search when modal closes
   useEffect(() => {
@@ -301,23 +324,8 @@ export default function CategoriesPage() {
                 value={categorySearchQuery}
                 placeholder="Find collections by purpose (e.g. 'backend architecture')..."
                 className="w-full pl-11 pr-12 py-4 bg-white border border-gray-100 rounded-[1.5rem] shadow-sm focus:ring-4 focus:ring-primary-100 transition-all placeholder:text-gray-400 text-sm font-medium text-gray-900"
-                onChange={async (e) => {
-                  const val = e.target.value;
-                  setCategorySearchQuery(val);
-                  if (val.length > 2) {
-                    setIsSearchingCategories(true);
-                    try {
-                      const results = await categoriesApi.search(val);
-                      setSuggestions(results);
-                    } catch (err) {
-                      console.error("Search failed:", err);
-                    } finally {
-                      setIsSearchingCategories(false);
-                    }
-                  } else {
-                    setSuggestions([]);
-                    setIsSearchingCategories(false);
-                  }
+                onChange={(e) => {
+                  setCategorySearchQuery(e.target.value);
                 }}
               />
               {categorySearchQuery && (

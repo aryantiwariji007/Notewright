@@ -34,6 +34,16 @@ export function useCreateCustomer() {
     });
 }
 
+export function useDeleteCustomer() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (id: string) => customersApi.delete(id),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['customers'] });
+        },
+    });
+}
+
 export function useCompanies() {
     return useQuery({
         queryKey: ['companies'],

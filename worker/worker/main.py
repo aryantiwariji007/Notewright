@@ -222,9 +222,42 @@ async def startup(ctx: dict) -> None:
     ctx["session_maker"] = session_maker
     print("[Worker] Database connection initialized")
 
-    print("[Worker] Models will be lazy-loaded on demand")
-    ctx["embeddings_service"] = None
-    ctx["transcription_service"] = None
+    print("[Worker] Loading AI models...")
+    
+    try:
+        # Load embeddings model
+        embeddings_service = get_embeddings_service()
+        print(f"[Worker] Loading embeddings model: {embeddings_service.model_name}...")
+        _ = embeddings_service.model  # Trigger load
+        ctx["embeddings_service"] = embeddings_service
+        print("[Worker] Embeddings model loaded")
+    except Exception as e:
+        print(f"[Worker] Error loading embeddings model: {e}")
+        ctx["embeddings_service"] = None
+
+    try:
+        # Load transcription model
+        transcription_service = get_transcription_service()
+        print(f"[Worker] Loading transcription model: {transcription_service.model_size}...")
+        # Trigger load - accessing private method but necessary for eager load
+        _ = transcription_service._load_model() 
+        ctx["transcription_service"] = transcription_service
+        print("[Worker] Transcription model loaded")
+    except Exception as e:
+        print(f"[Worker] Error loading transcription model: {e}")
+        ctx["transcription_service"] = None
+
+    # try:
+    #     # Load OCR model
+    #     from src.processing.ocr import get_ocr_service
+    #     ocr_service = get_ocr_service()
+    #     print(f"[Worker] Loading OCR model ({ocr_service.engine})...")
+    #     ocr_service._load_model()
+    #     ctx["ocr_service"] = ocr_service
+    #     print("[Worker] OCR model loaded")
+    # except Exception as e:
+    #     print(f"[Worker] Warning: Failed to load OCR model: {e}")
+    #     ctx["ocr_service"] = None
 
     try:
         # Initialize Qdrant service
@@ -262,10 +295,29 @@ class WorkerSettings:
     ]
     on_startup = startup
     on_shutdown = shutdown
+    # Determine Redis settings
+    redis_url = os.getenv("REDIS_URL")
+    if redis_url and "://" in redis_url:
+        # Parse redis://host:port
+        try:
+            host_port = redis_url.split("://")[1]
+            if ":" in host_port:
+                redis_host = host_port.split(":")[0]
+                redis_port = int(host_port.split(":")[1])
+            else:
+                redis_host = host_port
+                redis_port = 6379
+        except Exception:
+            redis_host = os.getenv("REDIS_HOST", "localhost")
+            redis_port = int(os.getenv("REDIS_PORT", "6379"))
+    else:
+        redis_host = os.getenv("REDIS_HOST", "localhost")
+        redis_port = int(os.getenv("REDIS_PORT", "6379"))
+
     redis_settings = RedisSettings(
-        host=os.getenv("REDIS_HOST", "localhost"),
-        port=int(os.getenv("REDIS_PORT", "6379")),
-        conn_timeout=30,  # Increased connection timeout
+        host=redis_host,
+        port=redis_port,
+        conn_timeout=30,
     )
     max_jobs = 5
     job_timeout = 1200  # Increased to 20 minutes

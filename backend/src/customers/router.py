@@ -50,6 +50,17 @@ async def get_customer(
         raise NotFoundError("Customer", str(customer_id))
     return customer
 
+@router.delete("/{customer_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_customer(
+    customer_id: UUID,
+    service: CustomerService = Depends(get_customer_service),
+):
+    success = await service.delete_customer(customer_id)
+    if not success:
+        from src.shared.exceptions import NotFoundError
+        raise NotFoundError("Customer", str(customer_id))
+    return None
+
 @router.get("/{customer_id}/notes", response_model=List[NoteListItem])
 async def get_customer_notes(
     customer_id: UUID,

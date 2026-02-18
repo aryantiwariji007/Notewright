@@ -1,11 +1,11 @@
-"""Vision extraction service using Claude Vision for extracting text from images."""
+"""Vision extraction service using Gemini/Claude Vision for extracting text from images."""
 
 import base64
 from dataclasses import dataclass
 from pathlib import Path
 
 from anthropic import Anthropic
-import google.generativeai as genai
+from typing import Any
 
 from src.config import get_settings
 
@@ -55,11 +55,11 @@ class VisionExtractionService:
             settings.google_api_key if self.provider == "gemini" else settings.anthropic_api_key
         )
         self.model = model or (
-            "gemini-3-flash-preview" if self.provider == "gemini" else settings.vision_model
+            "gemini-2.0-flash" if self.provider == "gemini" else settings.vision_model
         )
         self.max_tokens = max_tokens or settings.vision_max_tokens
         self._anthropic_client: Anthropic | None = None
-        self._gemini_model: genai.GenerativeModel | None = None
+        self._gemini_client: Any | None = None
         
         if self.provider == "gemini":
             print(f"[Vision] Initialized with Gemini provider using model: {self.model}")
@@ -74,36 +74,39 @@ class VisionExtractionService:
         return self._anthropic_client
 
     @property
-    def gemini_model(self) -> genai.GenerativeModel:
-        """Lazy-load the Gemini model."""
-        if self._gemini_model is None:
+    def gemini_client(self):
+        """Lazy-load the Gemini client."""
+        if self._gemini_client is None:
             if not self.api_key:
                 raise ValueError("Google API key not configured")
-            genai.configure(api_key=self.api_key)
-            # Use safety settings to avoid blocking handwritten notes
-            safety_settings = [
-                {
-                    "category": "HARM_CATEGORY_HARASSMENT",
-                    "threshold": "BLOCK_NONE",
-                },
-                {
-                    "category": "HARM_CATEGORY_HATE_SPEECH",
-                    "threshold": "BLOCK_NONE",
-                },
-                {
-                    "category": "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-                    "threshold": "BLOCK_NONE",
-                },
-                {
-                    "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
-                    "threshold": "BLOCK_NONE",
-                },
+            from google import genai
+            self._gemini_client = genai.Client(api_key=self.api_key)
+        return self._gemini_client
+
+    def _get_gemini_config(self):
+        """Get standard Gemini generation config with safety settings."""
+        from google.genai import types
+        return types.GenerateContentConfig(
+            max_output_tokens=self.max_tokens,
+            safety_settings=[
+                types.SafetySetting(
+                    category="HARM_CATEGORY_HARASSMENT",
+                    threshold="BLOCK_NONE",
+                ),
+                types.SafetySetting(
+                    category="HARM_CATEGORY_HATE_SPEECH",
+                    threshold="BLOCK_NONE",
+                ),
+                types.SafetySetting(
+                    category="HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                    threshold="BLOCK_NONE",
+                ),
+                types.SafetySetting(
+                    category="HARM_CATEGORY_DANGEROUS_CONTENT",
+                    threshold="BLOCK_NONE",
+                ),
             ]
-            self._gemini_model = genai.GenerativeModel(
-                model_name=self.model,
-                safety_settings=safety_settings
-            )
-        return self._gemini_model
+        )
 
     def _get_mime_type(self, file_path: Path) -> str:
         """Determine MIME type from file extension."""
@@ -257,26 +260,38 @@ class VisionExtractionService:
     def _call_gemini_vision(self, image_path: Path) -> VisionResult:
         """Call Gemini Vision API using image path."""
         try:
+            from google.genai import types
             mime_type = self._get_mime_type(image_path)
             
-            # Handle PDF (pass bytes directly)
+            # Use stable model ID for reliability
+            model_id = settings.vision_model 
+            
+            # Handle PDF
             if mime_type == "application/pdf":
                 with open(image_path, "rb") as f:
                     data = f.read()
                 
-                response = self.gemini_model.generate_content([
-                    VISION_EXTRACTION_PROMPT,
-                    {"mime_type": mime_type, "data": data}
-                ])
+                response = self.gemini_client.models.generate_content(
+                    model=model_id,
+                    contents=[
+                        VISION_EXTRACTION_PROMPT,
+                        types.Part.from_bytes(data=data, mime_type=mime_type)
+                    ],
+                    config=self._get_gemini_config()
+                )
                 return self._parse_vision_response(response)
 
             from PIL import Image
             img = Image.open(image_path)
             
-            response = self.gemini_model.generate_content([
-                VISION_EXTRACTION_PROMPT,
-                img
-            ])
+            response = self.gemini_client.models.generate_content(
+                model=model_id,
+                contents=[
+                    VISION_EXTRACTION_PROMPT,
+                    img
+                ],
+                config=self._get_gemini_config()
+            )
             
             return self._parse_vision_response(response)
         except Exception as e:
@@ -286,14 +301,19 @@ class VisionExtractionService:
     def _call_gemini_vision_bytes(self, image_bytes: bytes, mime_type: str) -> VisionResult:
         """Call Gemini Vision API using image bytes."""
         try:
-            import io
             from PIL import Image
+            import io
             img = Image.open(io.BytesIO(image_bytes))
+            model_id = settings.vision_model
             
-            response = self.gemini_model.generate_content([
-                VISION_EXTRACTION_PROMPT,
-                img
-            ])
+            response = self.gemini_client.models.generate_content(
+                model=model_id,
+                contents=[
+                    VISION_EXTRACTION_PROMPT,
+                    img
+                ],
+                config=self._get_gemini_config()
+            )
             
             return self._parse_vision_response(response)
         except Exception as e:

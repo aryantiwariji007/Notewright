@@ -16,6 +16,7 @@ from src.notes.models import Note, NoteMedia, ActionItem  # noqa: F401
 from src.customers.models import Customer, Company  # noqa: F401
 from src.categories.models import Category  # noqa: F401
 from src.settings.models import UserSetting  # noqa: F401
+# from src.auth.models import User  # noqa: F401
 
 # this is the Alembic Config object
 config = context.config

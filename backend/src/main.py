@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from collections.abc import AsyncGenerator
 
@@ -11,6 +12,7 @@ from src.search.chat_router import router as chat_router
 from src.customers.router import router as customer_router, companies_router
 from src.settings.router import router as settings_router
 from src.categories.router import router as categories_router
+from src.webhooks.router import router as webhooks_router
 
 settings = get_settings()
 
@@ -21,16 +23,22 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Startup
     print("Starting NoteWright API...")
     
-    # Pre-load embeddings model to avoid first-request latency and potential client closure issues
+    # Pre-load embeddings model in a background thread to avoid blocking FastAPI startup
     try:
+        import anyio
         from src.processing.embeddings import get_embeddings_service
-        print("Pre-loading embeddings model...")
-        embeddings_service = get_embeddings_service()
-        # This will trigger the lazy load of the SentenceTransformer model
-        _ = embeddings_service.model
-        print("Embeddings model loaded successfully.")
+        
+        async def load_model():
+            print("Pre-loading embeddings model in background...")
+            embeddings_service = get_embeddings_service()
+            # This triggers the load in a thread pool to avoid blocking the event loop
+            await anyio.to_thread.run_sync(lambda: embeddings_service.model)
+            print("Embeddings model loaded successfully.")
+
+        # Fire and forget (or let it run in parallel)
+        asyncio.create_task(load_model())
     except Exception as e:
-        print(f"Warning: Failed to pre-load embeddings model: {e}")
+        print(f"Warning: Failed to initiate embeddings model load: {e}")
 
     yield
     # Shutdown
@@ -62,7 +70,6 @@ app.include_router(customer_router, prefix=settings.api_v1_prefix)
 app.include_router(companies_router, prefix=settings.api_v1_prefix)
 app.include_router(settings_router, prefix=settings.api_v1_prefix)
 app.include_router(categories_router, prefix=settings.api_v1_prefix)
-from src.webhooks.router import router as webhooks_router
 app.include_router(webhooks_router, prefix=settings.api_v1_prefix)
 
 
