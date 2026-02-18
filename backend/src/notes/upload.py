@@ -103,7 +103,7 @@ class UploadService:
 
         # Parse crop data if provided
         parsed_crop_data = None
-        if crop_data:
+        if crop_data and crop_data.strip() and crop_data != "string":
             try:
                 parsed_crop_data = json.loads(crop_data)
             except json.JSONDecodeError:

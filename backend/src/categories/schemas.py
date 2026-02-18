@@ -41,5 +41,6 @@ class CategoryRead(CategoryBase):
 class CategoryTreeNode(CategoryRead):
     children: List["CategoryTreeNode"] = []
     notes: List[dict] = []
+    action_items: List[dict] = []
 
     model_config = ConfigDict(from_attributes=True)

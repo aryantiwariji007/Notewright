@@ -26,10 +26,11 @@ class ActionItemBase(BaseModel):
     priority: ActionItemPriority = ActionItemPriority.MEDIUM
 
 
+
 class ActionItemCreate(ActionItemBase):
     """Schema for creating an action item."""
 
-    pass
+    note_id: UUID
 
 
 class ActionItemUpdate(BaseModel):

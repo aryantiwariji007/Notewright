@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -30,6 +30,7 @@ class NoteRepository:
                 selectinload(Note.media),
                 selectinload(Note.action_items),
                 selectinload(Note.categories),
+                selectinload(Note.customers),
             )
             .where(Note.id == note_id)
         )
@@ -43,60 +44,65 @@ class NoteRepository:
         filters: NoteFilters | None = None,
     ) -> tuple[list[Note], int]:
         """Get paginated list of notes with filters."""
-        query = select(Note).options(
+        # Base query for data
+        data_query = select(Note).options(
             selectinload(Note.action_items),
             selectinload(Note.categories),
         )
 
-        # Apply filters
+        # Separate query for count to keep it simple and fast
+        count_query = select(func.count(Note.id.distinct()))
+
+        # Apply filters to both
         if filters:
+            where_clauses = []
             if filters.source_type:
-                query = query.where(Note.source_type == filters.source_type.value)
+                where_clauses.append(Note.source_type == filters.source_type.value)
             if filters.note_type:
-                query = query.where(Note.note_type == filters.note_type.value)
+                where_clauses.append(Note.note_type == filters.note_type.value)
             if filters.processing_status:
-                query = query.where(
-                    Note.processing_status == filters.processing_status.value
-                )
+                where_clauses.append(Note.processing_status == filters.processing_status.value)
             if filters.date_from:
-                query = query.where(Note.note_date >= filters.date_from)
+                where_clauses.append(Note.note_date >= filters.date_from)
             if filters.date_to:
-                query = query.where(Note.note_date <= filters.date_to)
+                where_clauses.append(Note.note_date <= filters.date_to)
             if filters.search:
                 search_term = f"%{filters.search}%"
-                query = query.where(
+                where_clauses.append(
                     (Note.title.ilike(search_term))
                     | (Note.processed_content.ilike(search_term))
                     | (Note.summary.ilike(search_term))
                 )
             if filters.labels:
-                # Filter notes that have any of the specified labels
-                # Uses PostgreSQL JSONB contains operator
                 from sqlalchemy import or_
                 label_conditions = [
                     Note.note_metadata["labels"].contains([label])
                     for label in filters.labels
                 ]
-                query = query.where(or_(*label_conditions))
+                where_clauses.append(or_(*label_conditions))
             
+            if where_clauses:
+                data_query = data_query.where(and_(*where_clauses))
+                count_query = count_query.where(and_(*where_clauses))
+
             if filters.category_ids:
                 from src.categories.models import Category
-                query = query.join(Note.categories).where(Category.id.in_(filters.category_ids))
+                data_query = data_query.join(Note.categories).where(Category.id.in_(filters.category_ids))
+                count_query = count_query.join(Note.categories).where(Category.id.in_(filters.category_ids))
 
-        # Get total count
-        count_query = select(func.count()).select_from(query.subquery())
+        # Execute count
         count_result = await self.session.execute(count_query)
         total = count_result.scalar() or 0
 
-        # Apply pagination and ordering
-        query = (
-            query.order_by(Note.created_at.desc())
+        # Apply pagination and ordering to data query
+        data_query = (
+            data_query.order_by(Note.created_at.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
 
-        result = await self.session.execute(query)
-        notes = list(result.scalars().all())
+        result = await self.session.execute(data_query)
+        notes = list(result.unique().scalars().all())
 
         return notes, total
 
@@ -188,3 +194,8 @@ class ActionItemRepository:
         await self.session.commit()
         await self.session.refresh(action_item)
         return action_item
+
+    async def delete(self, action_item: ActionItem) -> None:
+        """Delete an action item."""
+        await self.session.delete(action_item)
+        await self.session.commit()

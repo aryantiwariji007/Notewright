@@ -85,10 +85,13 @@ class ChatService:
         )
 
         if settings.ai_provider == "gemini":
-            import google.generativeai as genai
-            genai.configure(api_key=settings.google_api_key)
-            model = genai.GenerativeModel("gemini-3-flash-preview")
-            completion = model.generate_content(prompt)
+            from google import genai
+            client = genai.Client(api_key=settings.google_api_key)
+            model_id = "gemini-2.0-flash"
+            completion = client.models.generate_content(
+                model=model_id,
+                contents=prompt
+            )
             answer = completion.text
         elif settings.ai_provider == "ollama":
             completion = self._ai.ollama_client.chat(

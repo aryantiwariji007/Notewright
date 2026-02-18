@@ -142,6 +142,15 @@ export interface AnalyzeRequest {
   output_preferences?: OutputPreferences;
 }
 
+export interface ActionItemCreateInput {
+  note_id: string;
+  content: string;
+  assignee?: string;
+  due_date?: string;
+  priority?: ActionItemPriority;
+  status?: ActionItemStatus;
+}
+
 export interface ActionItemUpdateInput {
   content?: string;
   assignee?: string;

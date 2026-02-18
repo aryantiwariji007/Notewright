@@ -57,8 +57,11 @@ class SearchService:
         if not self._embeddings_service or not self._qdrant_service:
             return SearchResponse(results=[], total=0, query=query)
 
-        # Generate query embedding
-        query_embedding = self._embeddings_service.embed_query(query)
+        # Generate query embedding in a background thread
+        import anyio
+        query_embedding = await anyio.to_thread.run_sync(
+            self._embeddings_service.embed_query, query
+        )
 
         # Search in Qdrant
         results = self._qdrant_service.search(

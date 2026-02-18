@@ -93,12 +93,33 @@ async def get_category_tree(
     include_archived: bool = False
 ):
     """Get categories as a hierarchical tree with counts."""
-    from sqlalchemy.orm import selectinload
+    from sqlalchemy.orm import selectinload, load_only
     from src.notes.models import Note, ActionItem
 
     # Fetch all categories with their notes and action items (through notes)
+    # Optimize to only load necessary fields
     query = select(Category).options(
-        selectinload(Category.notes).selectinload(Note.action_items)
+        selectinload(Category.notes)
+        .load_only(
+            Note.id, 
+            Note.title, 
+            Note.summary, 
+            Note.source_type, 
+            Note.note_type, 
+            Note.processing_status, 
+            Note.created_at,
+            Note.updated_at
+        )
+        .selectinload(Note.action_items)
+        .load_only(
+            ActionItem.id,
+            ActionItem.note_id,
+            ActionItem.content,
+            ActionItem.priority,
+            ActionItem.status,
+            ActionItem.due_date,
+            ActionItem.created_at
+        )
     )
     
     if not include_archived:
@@ -130,6 +151,19 @@ async def get_category_tree(
                 "created_at": n.created_at.isoformat() if n.created_at else None
             } for n in c.notes
         ]
+        
+        node_data["action_items"] = []
+        for n in c.notes:
+            for ai in n.action_items:
+                node_data["action_items"].append({
+                    "id": str(ai.id),
+                    "note_id": str(ai.note_id),
+                    "content": ai.content,
+                    "priority": ai.priority,
+                    "status": ai.status,
+                    "due_date": ai.due_date.isoformat() if ai.due_date else None,
+                    "created_at": ai.created_at.isoformat() if ai.created_at else None
+                })
         
         nodes[c.id] = CategoryTreeNode(**node_data, children=[])
         

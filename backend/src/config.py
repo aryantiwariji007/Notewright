@@ -24,16 +24,15 @@ class Settings(BaseSettings):
     ai_provider: str = "gemini"  # "gemini" is now the primary provider
     anthropic_api_key: str = ""
     google_api_key: str = ""
-    ollama_base_url: str = "http://host.docker.internal:11434"
-    ollama_model: str = "llama3.2"
+    google_api_key: str = ""
 
     # Processing
     whisper_model: str = "base"
     storage_path: str = "./storage"
-    ocr_engine: str = "paddle"  # "paddle" or "easyocr"
+    ocr_engine: str = "vision"  # "paddle", "easyocr", or "vision" (Gemini/Claude)
 
     # Vision extraction settings
-    vision_model: str = "gemini-3-flash-preview"  # Updated to Gemini
+    vision_model: str = "gemini-3-flash-preview"  # Updated to Gemini 3 Flash Preview as requested
     vision_max_tokens: int = 4000  # Enough for long documents
     use_vision_extraction: bool = True  # Feature flag to switch between vision and OCR
 
@@ -45,7 +44,10 @@ class Settings(BaseSettings):
     analysis_persona: str = "general"  # "general", "software_developer", "sales_person"
 
     # CORS
-    cors_origins: list[str] = ["http://localhost:3000"]
+    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:8000", "http://127.0.0.1:8000"]
+
+    # Security
+    secret_key: str = "dev_secret_key_change_in_production"
 
 
 @lru_cache

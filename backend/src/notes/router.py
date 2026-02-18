@@ -10,6 +10,7 @@ from src.database import get_async_session
 from src.notes.models import NoteType, ProcessingStatus, SourceType, ActionItemPriority
 from src.notes.schemas import (
     ActionItemResponse,
+    ActionItemCreate,
     ActionItemUpdate,
     AnalyzeRequest,
     EmailDraftRequest,
@@ -446,3 +447,21 @@ async def update_action_item(
 ) -> ActionItemResponse:
     """Update an action item."""
     return await service.update(action_item_id, data)
+
+
+@action_items_router.post("", response_model=ActionItemResponse, status_code=status.HTTP_201_CREATED)
+async def create_action_item(
+    data: ActionItemCreate,
+    service: ActionItemService = Depends(get_action_item_service),
+) -> ActionItemResponse:
+    """Create a new action item."""
+    return await service.create(data)
+
+
+@action_items_router.delete("/{action_item_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_action_item(
+    action_item_id: UUID,
+    service: ActionItemService = Depends(get_action_item_service),
+) -> None:
+    """Delete an action item."""
+    await service.delete(action_item_id)

@@ -12,7 +12,7 @@ engine = create_async_engine(
     settings.database_url,
     echo=settings.debug,
     pool_pre_ping=True,
-    pool_size=5,
+    pool_size=20,
     max_overflow=10,
 )
 
@@ -39,6 +39,10 @@ async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
             yield session
         finally:
             await session.close()
+
+
+# Alias for dependency injection
+get_db = get_async_session
 
 
 async def init_db() -> None:
